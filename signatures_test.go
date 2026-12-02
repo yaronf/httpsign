@@ -3473,13 +3473,26 @@ func TestCustomParamBoolRoundTrip(t *testing.T) {
 	assert.Equal(t, map[string]interface{}{"x-flag": true}, details.CustomParams)
 }
 
+func TestCustomParamBytesRoundTrip(t *testing.T) {
+	want := []byte{0x01, 0x02, 0xde, 0xad}
+	config := NewSignConfig().AddCustomParam("x-blob", want)
+	details, err := signVerifyResponseCustomParams(t, config)
+	assert.NoError(t, err)
+	got, ok := details.CustomParams["x-blob"].([]byte)
+	assert.True(t, ok)
+	assert.Equal(t, want, got)
+}
+
 func TestMultipleCustomParams(t *testing.T) {
 	config := NewSignConfig().
 		AddCustomParam("x-foo", "bar").
-		AddCustomParam("x-num", int64(99))
+		AddCustomParam("x-num", int64(99)).
+		AddCustomParam("x-blob", []byte{0xaa, 0xbb})
 	details, err := signVerifyResponseCustomParams(t, config)
 	assert.NoError(t, err)
-	assert.Equal(t, map[string]interface{}{"x-foo": "bar", "x-num": int64(99)}, details.CustomParams)
+	assert.Equal(t, "bar", details.CustomParams["x-foo"])
+	assert.Equal(t, int64(99), details.CustomParams["x-num"])
+	assert.Equal(t, []byte{0xaa, 0xbb}, details.CustomParams["x-blob"])
 }
 
 func TestCustomParamReservedNameRejected(t *testing.T) {
@@ -3506,6 +3519,47 @@ func TestCustomParamInvalidName(t *testing.T) {
 	config := NewSignConfig().AddCustomParam("INVALID", "val")
 	_, err := signVerifyResponseCustomParams(t, config)
 	assert.Error(t, err)
+}
+
+// TestGreaseSignatureMetadataParams checks SFV-style “grease”: unrecognized signature
+// metadata parameters must be ignored for verification policy but preserved in
+// @signature-params (via remashaled origSigParams). Unknown component parameters
+// are not grease; see fields_security_test.go.
+func TestGreaseSignatureMetadataParams(t *testing.T) {
+	cases := []struct {
+		name  string
+		key   string
+		value interface{}
+	}{
+		{name: "string", key: "x-grease", value: "must-ignore"},
+		{name: "bool", key: "x-grease-flag", value: true},
+		{name: "int", key: "x-grease-n", value: int64(1)},
+		{name: "bytes", key: "x-grease-b", value: []byte{0xde, 0xad}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			config := NewSignConfig().AddCustomParam(tc.key, tc.value)
+			fields := Headers("@status", "date", "content-type")
+			signer, verifier := makeHMACSignerVerifier(t, config, fields)
+			res := readResponse(httpres2)
+			sigInput, sig, err := SignResponse("sig1", *signer, res, nil)
+			assert.NoError(t, err)
+			assert.Contains(t, sigInput, tc.key)
+
+			res2 := readResponse(httpres2)
+			res2.Header.Add("Signature", sig)
+			res2.Header.Add("Signature-Input", sigInput)
+			// Verifier has no policy for the grease key: must still verify.
+			err = VerifyResponse("sig1", *verifier, res2, nil)
+			assert.NoError(t, err)
+
+			msg, err := NewMessage(NewMessageConfig().WithResponse(res2, nil))
+			assert.NoError(t, err)
+			details, err := msg.Verify("sig1", *verifier)
+			assert.NoError(t, err)
+			assert.Equal(t, tc.value, details.CustomParams[tc.key])
+		})
+	}
 }
 
 // Same as TestRequestBindingSignedResponse17 but using Message

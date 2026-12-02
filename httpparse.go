@@ -2,6 +2,7 @@ package httpsign
 
 import (
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -140,14 +141,46 @@ func generateReqDerivedComponents(method string, u *url.URL, authority string, c
 	derivedComponent("@method", method, components)
 	derivedComponent("@target-uri", scTargetURI(u), components)
 	derivedComponent("@path", scPath(u), components)
-	derivedComponent("@authority", authority, components)
+	derivedComponent("@authority", canonicalAuthority(u.Scheme, authority), components)
 	derivedComponent("@scheme", scScheme(u), components)
 	derivedComponent("@request-target", scRequestTarget(u), components)
 	derivedComponent("@query", scQuery(u), components)
 }
 
+// canonicalAuthority normalizes @authority per RFC 9421 §2.2.3 / HTTP §4.2.3:
+// lowercase hostname, omit default port (443 for https, 80 for http).
+func canonicalAuthority(scheme, authority string) string {
+	scheme = strings.ToLower(scheme)
+	host, port, err := net.SplitHostPort(authority)
+	if err != nil {
+		// No port present (or not host:port form). Case-fold only.
+		return strings.ToLower(authority)
+	}
+	host = strings.ToLower(host)
+	if (scheme == "https" && port == "443") || (scheme == "http" && port == "80") {
+		// SplitHostPort returns an unbracketed IPv6 literal; Host-form @authority needs brackets.
+		return formatHostPortless(host)
+	}
+	return net.JoinHostPort(host, port)
+}
+
+// formatHostPortless returns host for an authority with no port.
+// Same rule as net.JoinHostPort: any host containing ":" (IPv6, IPv4-mapped,
+// zone ID) must be wrapped in brackets; names and IPv4 are unchanged.
+func formatHostPortless(host string) string {
+	if strings.Contains(host, ":") {
+		return "[" + host + "]"
+	}
+	return host
+}
+
 func scPath(theURL *url.URL) string {
-	return theURL.EscapedPath()
+	path := theURL.EscapedPath()
+	if path == "" {
+		// RFC 9421 §2.2.6 / HTTP §4.2.3: empty path normalizes to "/".
+		return "/"
+	}
+	return path
 }
 
 func scQuery(url *url.URL) string {
@@ -155,11 +188,11 @@ func scQuery(url *url.URL) string {
 }
 
 func scRequestTarget(url *url.URL) string {
-	path := url.Path
+	path := url.EscapedPath()
 	if path == "" {
 		path = "/" // Normalize path, issue #8, and see https://www.rfc-editor.org/rfc/rfc9110#section-4.2.3
 	}
-	if url.RawQuery == "" {
+	if url.RawQuery == "" && !url.ForceQuery {
 		return path
 	}
 	return path + "?" + url.RawQuery
@@ -169,11 +202,18 @@ func scScheme(url *url.URL) string {
 	if url.Scheme == "" {
 		return "http"
 	}
-	return url.Scheme
+	// RFC 9421 §2.2.4: scheme MUST be lowercase in the signature base.
+	return strings.ToLower(url.Scheme)
 }
 
 func scTargetURI(url *url.URL) string {
-	return url.String()
+	// HTTP §7.1: the target URI excludes the fragment, which is never sent to the server.
+	// Drop userinfo too: credentials in the URL are not part of the request target.
+	u := *url
+	u.User = nil
+	u.Fragment = ""
+	u.RawFragment = ""
+	return u.String()
 }
 
 func scStatus(statusCode int) string {
