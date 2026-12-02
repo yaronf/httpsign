@@ -124,11 +124,25 @@ func TestWHATWGQueryEmptySegments(t *testing.T) {
 	}
 }
 
-func TestQueryEscapeForSignatureEncodeSet(t *testing.T) {
+func TestQueryEscapeForSignature(t *testing.T) {
 	t.Parallel()
-	input := "a*-._Z9 !\"#$%&'()+,/:;<=>?@[\\]^`{|}~"
-	want := "a*-._Z9%20%21%22%23%24%25%26%27%28%29%2B%2C%2F%3A%3B%3C%3D%3E%3F%40%5B%5C%5D%5E%60%7B%7C%7D%7E"
-	if got := QueryEscapeForSignature(input); got != want {
-		t.Errorf("QueryEscapeForSignature(%q) = %q, want %q", input, got, want)
+	tests := []struct {
+		in, want string
+	}{
+		{"", ""},
+		{"helloworld", "helloworld"},
+		{"hello world", "hello%20world"},
+		{"hello world!", "hello%20world%21"},
+		{"*~", "*%7E"},
+		{"a b+c", "a%20b%2Bc"},
+		{
+			"a*-._Z9 !\"#$%&'()+,/:;<=>?@[\\]^`{|}~",
+			"a*-._Z9%20%21%22%23%24%25%26%27%28%29%2B%2C%2F%3A%3B%3C%3D%3E%3F%40%5B%5C%5D%5E%60%7B%7C%7D%7E",
+		},
+	}
+	for _, tt := range tests {
+		if got := queryEscapeForSignature(tt.in); got != tt.want {
+			t.Errorf("queryEscapeForSignature(%q) = %q, want %q", tt.in, got, tt.want)
+		}
 	}
 }

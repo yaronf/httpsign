@@ -140,7 +140,7 @@ func (fs *Fields) AddRequestComponent(name string) *Fields {
 
 func fromQueryParam(qp string) *field {
 	i := httpsfv.NewItem("@query-param")
-	i.Params.Add("name", QueryEscapeForSignature(qp))
+	i.Params.Add("name", queryEscapeForSignature(qp))
 	f := field(i)
 	return &f
 }

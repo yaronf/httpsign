@@ -1,13 +1,14 @@
 package httpsign
 
 import (
-	"encoding/hex"
 	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 
+	whatwgurl "github.com/nationallibraryofnorway/whatwg-url/url"
+	"golang.org/x/text/encoding"
 	"golang.org/x/text/encoding/unicode"
 )
 
@@ -47,6 +48,13 @@ func parseRequest(req *http.Request, withTrailers bool, maxBodySize int64, schem
 	return parseMessage(msg, withTrailers, maxBodySize)
 }
 
+// parseQueryForSignature applies RFC 9421 §2.2.8: WHATWG
+// application/x-www-form-urlencoded parsing, then form percent-encoding
+// with spaces as %20. Decoding uses whatwg-url PercentDecode plus UTF-8
+// decode-without-BOM (U+FFFD for invalid sequences). We do not use
+// Url.SetSearch / SearchParams here: those re-encode raw non-UTF-8 query
+// bytes as Unicode code points before form parsing, which disagrees with
+// net/url.RawQuery byte strings (e.g. "a=\xff").
 func parseQueryForSignature(query string) url.Values {
 	escaped := url.Values{}
 	decoder := unicode.UTF8.NewDecoder()
@@ -55,33 +63,30 @@ func parseQueryForSignature(query string) url.Values {
 			continue
 		}
 		name, value, _ := strings.Cut(pair, "=")
-		name, _ = decoder.String(decodeQueryComponent(name))
-		value, _ = decoder.String(decodeQueryComponent(value))
-		escaped.Add(QueryEscapeForSignature(name), QueryEscapeForSignature(value))
+		escaped.Add(
+			queryEscapeForSignature(decodeFormComponent(name, decoder)),
+			queryEscapeForSignature(decodeFormComponent(value, decoder)),
+		)
 	}
 	return escaped
 }
 
-func decodeQueryComponent(value string) string {
-	var decoded strings.Builder
-	for position := 0; position < len(value); position++ {
-		switch value[position] {
-		case '+':
-			decoded.WriteByte(' ')
-		case '%':
-			if position+2 < len(value) {
-				if octet, err := hex.DecodeString(value[position+1 : position+3]); err == nil {
-					decoded.WriteByte(octet[0])
-					position += 2
-					continue
-				}
-			}
-			decoded.WriteByte('%')
-		default:
-			decoded.WriteByte(value[position])
-		}
-	}
-	return decoded.String()
+func decodeFormComponent(s string, decoder *encoding.Decoder) string {
+	s = strings.ReplaceAll(s, "+", " ")
+	s = whatwgurl.PercentDecode(s)
+	// UTF-8 decode without BOM preserves a leading U+FEFF and replaces
+	// malformed sequences with U+FFFD, so String cannot fail
+	// (https://encoding.spec.whatwg.org/#utf-8-decode-without-bom).
+	out, _ := decoder.String(s)
+	return out
+}
+
+// queryEscapeForSignature percent-encodes a decoded query name or value for
+// the signature base (RFC 9421 §2.2.8 / WHATWG
+// "percent-encode after encoding"). Spaces become %20; the encode set is the
+// application/x-www-form-urlencoded percent-encode set (* unescaped, ~ escaped).
+func queryEscapeForSignature(s string) string {
+	return whatwgurl.PercentEncode(s, whatwgurl.FormPercentEncodeSet)
 }
 
 func normalizeHeaderNames(header http.Header) http.Header {
