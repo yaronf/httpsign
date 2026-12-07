@@ -115,6 +115,33 @@ func TestWHATWGQueryDuplicateDecodedNames(t *testing.T) {
 	}
 }
 
+// RFC 9421 §2.2.8: a query parameter name that occurs more than once MUST NOT
+// be included in the signature base.
+func TestQueryParamDuplicateNameRejected(t *testing.T) {
+	t.Parallel()
+	privateKey := ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize))
+	fields := *NewFields().AddQueryParam("a")
+	signer, err := NewEd25519Signer(privateKey, NewSignConfig().SignAlg(false).setFakeCreated(1), fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest("GET", "https://example.com/?a=first&a=second", nil)
+	if _, _, err := SignRequest("sig1", *signer, request); err == nil {
+		t.Fatal("SignRequest() succeeded for duplicate query parameter, want error")
+	}
+	message, err := parseRequest(request, false, 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	signature, err := parseSignatureInput(`("@query-param";name="a")`, "sig1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := generateSignatureBase(message, nil, signature.fields, signature.origSigParams); err == nil {
+		t.Fatal("generateSignatureBase() succeeded for duplicate query parameter, want error")
+	}
+}
+
 func TestWHATWGQueryEmptySegments(t *testing.T) {
 	t.Parallel()
 	for _, query := range []string{"", "&", "&&&"} {
