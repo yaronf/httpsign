@@ -146,7 +146,7 @@ func TestForeignSigner(t *testing.T) {
 
 	config := NewSignConfig().setFakeCreated(1618884475).SignAlg(false)
 	signatureName := "sig1"
-	fields := *NewFields().AddHeader("@method").AddHeader("date").AddHeader("content-type").AddQueryParam("pet")
+	fields := *NewFields().AddHeader("@method").AddHeader("date").AddHeader("content-type").AddQueryParam("bar")
 	signer, err := NewJWSSigner(jwa.ES256(), priv, config.SetKeyID("key1"), fields)
 	if err != nil {
 		t.Errorf("Failed to create JWS signer")
@@ -177,7 +177,7 @@ func TestMessageForeignSigner(t *testing.T) {
 
 	config := NewSignConfig().setFakeCreated(1618884475).SignAlg(false)
 	signatureName := "sig1"
-	fields := *NewFields().AddHeader("@method").AddHeader("date").AddHeader("content-type").AddQueryParam("pet")
+	fields := *NewFields().AddHeader("@method").AddHeader("date").AddHeader("content-type").AddQueryParam("bar")
 	signer, err := NewJWSSigner(jwa.ES256(), priv, config.SetKeyID("key1"), fields)
 	if err != nil {
 		t.Errorf("Failed to create JWS signer")
@@ -652,7 +652,7 @@ func TestNewJWSSignerSignAlg(t *testing.T) {
 }
 
 func TestNewJWSSignerFromJWK(t *testing.T) {
-	fields := *NewFields().AddHeader("@method").AddHeader("date").AddHeader("content-type").AddQueryParam("pet")
+	fields := *NewFields().AddHeader("@method").AddHeader("date").AddHeader("content-type").AddQueryParam("bar")
 	signCfg := NewSignConfig().SignAlg(false).setFakeCreated(1618884475).SetKeyID("jwk1")
 	verifyCfg := NewVerifyConfig().SetVerifyCreated(false).SetKeyID("jwk1")
 
@@ -813,7 +813,7 @@ func TestForeignSignerMLDSA(t *testing.T) {
 
 			config := NewSignConfig().setFakeCreated(1618884475).SignAlg(false)
 			signatureName := "sig1"
-			fields := *NewFields().AddHeader("@method").AddHeader("date").AddHeader("content-type").AddQueryParam("pet")
+			fields := *NewFields().AddHeader("@method").AddHeader("date").AddHeader("content-type").AddQueryParam("bar")
 			signer, err := NewJWSSigner(tc.alg, priv, config.SetKeyID("pq1"), fields)
 			require.NoError(t, err)
 

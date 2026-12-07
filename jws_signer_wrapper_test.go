@@ -105,7 +105,7 @@ func TestCryptoSignerRoundTripES256RawPublic(t *testing.T) {
 	wrap := ecdsaCryptoSigner{priv: priv}
 
 	config := NewSignConfig().setFakeCreated(1618884475).SignAlg(false).SetKeyID("kms1")
-	fields := *NewFields().AddHeader("@method").AddHeader("date").AddHeader("content-type").AddQueryParam("pet")
+	fields := *NewFields().AddHeader("@method").AddHeader("date").AddHeader("content-type").AddQueryParam("bar")
 	signer, err := NewJWSSigner(jwa.ES256(), wrap, config, fields)
 	require.NoError(t, err)
 
@@ -127,7 +127,7 @@ func TestCryptoSignerRoundTripES256SameWrapper(t *testing.T) {
 	wrap := ecdsaCryptoSigner{priv: priv}
 
 	config := NewSignConfig().setFakeCreated(1618884475).SignAlg(false).SetKeyID("kms1")
-	fields := *NewFields().AddHeader("@method").AddHeader("date").AddHeader("content-type").AddQueryParam("pet")
+	fields := *NewFields().AddHeader("@method").AddHeader("date").AddHeader("content-type").AddQueryParam("bar")
 	signer, err := NewJWSSigner(jwa.ES256(), wrap, config, fields)
 	require.NoError(t, err)
 
@@ -149,7 +149,7 @@ func TestCryptoSignerRoundTripRS256(t *testing.T) {
 	wrap := rsaCryptoSigner{priv: priv}
 
 	config := NewSignConfig().setFakeCreated(1618884475).SignAlg(false).SetKeyID("kms-rsa")
-	fields := *NewFields().AddHeader("@method").AddHeader("date").AddHeader("content-type").AddQueryParam("pet")
+	fields := *NewFields().AddHeader("@method").AddHeader("date").AddHeader("content-type").AddQueryParam("bar")
 	signer, err := NewJWSSigner(jwa.RS256(), wrap, config, fields)
 	require.NoError(t, err)
 
@@ -176,7 +176,7 @@ func TestCryptoSignerRoundTripEdDSA(t *testing.T) {
 	wrap := ed25519CryptoSigner{priv: priv}
 
 	config := NewSignConfig().setFakeCreated(1618884475).SignAlg(false).SetKeyID("kms-ed")
-	fields := *NewFields().AddHeader("@method").AddHeader("date").AddHeader("content-type").AddQueryParam("pet")
+	fields := *NewFields().AddHeader("@method").AddHeader("date").AddHeader("content-type").AddQueryParam("bar")
 	signer, err := NewJWSSigner(jwa.EdDSA(), wrap, config, fields)
 	require.NoError(t, err)
 
@@ -269,7 +269,7 @@ func TestCryptoSignerRoundTripMLDSAWithRegisterSigner(t *testing.T) {
 	pub := priv.Public().(*mldsa.PublicKey)
 
 	config := NewSignConfig().setFakeCreated(1618884475).SignAlg(false).SetKeyID("kms-mldsa")
-	fields := *NewFields().AddHeader("@method").AddHeader("date").AddHeader("content-type").AddQueryParam("pet")
+	fields := *NewFields().AddHeader("@method").AddHeader("date").AddHeader("content-type").AddQueryParam("bar")
 	signer, err := NewJWSSigner(jwa.MLDSA44(), wrap, config, fields)
 	require.NoError(t, err)
 
