@@ -1288,7 +1288,7 @@ func TestSignAndVerifyP256(t *testing.T) {
 	if err != nil {
 		t.Errorf("cannot generate P-256 keypair")
 	}
-	fields := *NewFields().AddHeader("@method").AddHeader("Date").AddHeader("Content-Type").AddQueryParam("pet")
+	fields := *NewFields().AddHeader("@method").AddHeader("Date").AddHeader("Content-Type").AddQueryParam("bar")
 	signer, _ := NewP256Signer(*prvKey, config, fields)
 	req := readRequest(httpreq2)
 	sigInput, sig, err := SignRequest(signatureName, *signer, req)
@@ -1315,7 +1315,7 @@ func TestMessageSignAndVerifyP256(t *testing.T) {
 	if err != nil {
 		t.Errorf("cannot generate P-256 keypair")
 	}
-	fields := *NewFields().AddHeader("@method").AddHeader("Date").AddHeader("Content-Type").AddQueryParam("pet")
+	fields := *NewFields().AddHeader("@method").AddHeader("Date").AddHeader("Content-Type").AddQueryParam("bar")
 	signer, _ := NewP256Signer(*prvKey, config, fields)
 	req := readRequest(httpreq2)
 	sigInput, sig, err := SignRequest(signatureName, *signer, req)
@@ -1343,7 +1343,7 @@ func TestSignAndVerifyP384(t *testing.T) {
 	if err != nil {
 		t.Errorf("cannot generate P-384 keypair")
 	}
-	fields := *NewFields().AddHeader("@method").AddHeader("Date").AddHeader("Content-Type").AddQueryParam("pet")
+	fields := *NewFields().AddHeader("@method").AddHeader("Date").AddHeader("Content-Type").AddQueryParam("bar")
 	signer, _ := NewP384Signer(*prvKey, config, fields)
 	req := readRequest(httpreq2)
 	sigInput, sig, err := SignRequest(signatureName, *signer, req)
@@ -1370,7 +1370,7 @@ func TestMessageSignAndVerifyP384(t *testing.T) {
 	if err != nil {
 		t.Errorf("cannot generate P-384 keypair")
 	}
-	fields := *NewFields().AddHeader("@method").AddHeader("Date").AddHeader("Content-Type").AddQueryParam("pet")
+	fields := *NewFields().AddHeader("@method").AddHeader("Date").AddHeader("Content-Type").AddQueryParam("bar")
 	signer, _ := NewP384Signer(*prvKey, config, fields)
 	req := readRequest(httpreq2)
 	sigInput, sig, err := SignRequest(signatureName, *signer, req)
@@ -1397,7 +1397,7 @@ func TestSignAndVerifyEdDSA(t *testing.T) {
 		t.Errorf("cannot generate keypair: %s", err)
 	}
 	config := NewSignConfig().setFakeCreated(1618884475).SetKeyID("test-key-ed25519")
-	fields := *NewFields().AddHeader("@method").AddHeader("Date").AddHeader("Content-Type").AddQueryParam("pet")
+	fields := *NewFields().AddHeader("@method").AddHeader("Date").AddHeader("Content-Type").AddQueryParam("bar")
 	signer1, _ := NewEd25519Signer(prvKey1, config, fields)
 
 	signAndVerifyEdDSA(t, signer1, pubKey1, fields)
@@ -1442,7 +1442,7 @@ func TestMessageSignAndVerifyEdDSA(t *testing.T) {
 		t.Errorf("cannot generate keypair: %s", err)
 	}
 	config := NewSignConfig().setFakeCreated(1618884475).SetKeyID("test-key-ed25519")
-	fields := *NewFields().AddHeader("@method").AddHeader("Date").AddHeader("Content-Type").AddQueryParam("pet")
+	fields := *NewFields().AddHeader("@method").AddHeader("Date").AddHeader("Content-Type").AddQueryParam("bar")
 	signer1, _ := NewEd25519Signer(prvKey1, config, fields)
 
 	messageSignAndVerifyEdDSA(t, signer1, pubKey1, fields)
@@ -2639,13 +2639,13 @@ func TestAssocMessage(t *testing.T) {
 	res1 := readResponse(httpres2)
 	res1.Header.Set("X-Dictionary", "a=1,    b=2;x=1;y=2,    c=(a b c)")
 	f3 := NewFields().AddDictHeaderExt("x-dictionary", "a", true, false, false).AddDictHeaderExt("x-dictionary", "zz", true, false, false).
-		AddQueryParamExt("pet", false, true, false)
+		AddQueryParamExt("bar", false, true, false)
 	signer3, err := NewHMACSHA256Signer(key1, NewSignConfig().setFakeCreated(9999).SetKeyID("key1"), *f3)
 	assert.NoError(t, err, "Could not create signer")
 	signatureInput, signature, signatureBase, err := signResponseDebug("sig1", *signer3, res1, assocReq)
 	assert.NoError(t, err, "Should not fail with dict headers")
-	assert.Equal(t, "sig1=(\"x-dictionary\";key=\"a\" \"@query-param\";name=\"pet\";req);created=9999;alg=\"hmac-sha256\";keyid=\"key1\"", signatureInput)
-	assert.Equal(t, "\"x-dictionary\";key=\"a\": 1\n\"@query-param\";name=\"pet\";req: dog\n\"@query-param\";name=\"pet\";req: snake\n\"@signature-params\": (\"x-dictionary\";key=\"a\" \"@query-param\";name=\"pet\";req);created=9999;alg=\"hmac-sha256\";keyid=\"key1\"", signatureBase)
+	assert.Equal(t, "sig1=(\"x-dictionary\";key=\"a\" \"@query-param\";name=\"bar\";req);created=9999;alg=\"hmac-sha256\";keyid=\"key1\"", signatureInput)
+	assert.Equal(t, "\"x-dictionary\";key=\"a\": 1\n\"@query-param\";name=\"bar\";req: baz\n\"@signature-params\": (\"x-dictionary\";key=\"a\" \"@query-param\";name=\"bar\";req);created=9999;alg=\"hmac-sha256\";keyid=\"key1\"", signatureBase)
 	res1.Header.Add("Signature-Input", signatureInput)
 	res1.Header.Add("Signature", signature)
 
@@ -2662,13 +2662,13 @@ func TestMessageAssocRequest(t *testing.T) {
 	res1 := readResponse(httpres2)
 	res1.Header.Set("X-Dictionary", "a=1,    b=2;x=1;y=2,    c=(a b c)")
 	f3 := NewFields().AddDictHeaderExt("x-dictionary", "a", true, false, false).AddDictHeaderExt("x-dictionary", "zz", true, false, false).
-		AddQueryParamExt("pet", false, true, false)
+		AddQueryParamExt("bar", false, true, false)
 	signer3, err := NewHMACSHA256Signer(key1, NewSignConfig().setFakeCreated(9999).SetKeyID("key1"), *f3)
 	assert.NoError(t, err, "Could not create signer")
 	signatureInput, signature, signatureBase, err := signResponseDebug("sig1", *signer3, res1, assocReq)
 	assert.NoError(t, err, "Should not fail with dict headers")
-	assert.Equal(t, "sig1=(\"x-dictionary\";key=\"a\" \"@query-param\";name=\"pet\";req);created=9999;alg=\"hmac-sha256\";keyid=\"key1\"", signatureInput)
-	assert.Equal(t, "\"x-dictionary\";key=\"a\": 1\n\"@query-param\";name=\"pet\";req: dog\n\"@query-param\";name=\"pet\";req: snake\n\"@signature-params\": (\"x-dictionary\";key=\"a\" \"@query-param\";name=\"pet\";req);created=9999;alg=\"hmac-sha256\";keyid=\"key1\"", signatureBase)
+	assert.Equal(t, "sig1=(\"x-dictionary\";key=\"a\" \"@query-param\";name=\"bar\";req);created=9999;alg=\"hmac-sha256\";keyid=\"key1\"", signatureInput)
+	assert.Equal(t, "\"x-dictionary\";key=\"a\": 1\n\"@query-param\";name=\"bar\";req: baz\n\"@signature-params\": (\"x-dictionary\";key=\"a\" \"@query-param\";name=\"bar\";req);created=9999;alg=\"hmac-sha256\";keyid=\"key1\"", signatureBase)
 	res1.Header.Add("Signature-Input", signatureInput)
 	res1.Header.Add("Signature", signature)
 

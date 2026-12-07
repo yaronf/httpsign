@@ -201,6 +201,10 @@ func generateFieldValues(f field, message parsedMessage) ([]string, error) {
 		if !found {
 			return nil, fmt.Errorf("query parameter %s not found", name)
 		}
+		// RFC 9421 §2.2.8: a name that occurs more than once MUST NOT be signed.
+		if len(vals) > 1 {
+			return nil, fmt.Errorf("query parameter %s occurs more than once", name)
+		}
 		return vals, nil
 	}
 	ok, hdr, key := f.dictHeader()
