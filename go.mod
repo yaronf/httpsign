@@ -10,7 +10,7 @@ require (
 	github.com/nationallibraryofnorway/whatwg-url v0.9.1
 	github.com/sergi/go-diff v1.4.5
 	github.com/stretchr/testify v1.12.1
-	golang.org/x/text v0.43.0
+	golang.org/x/text v0.44.0
 )
 
 require (
