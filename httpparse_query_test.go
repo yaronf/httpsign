@@ -64,12 +64,34 @@ func TestWHATWGQueryCanonicalization(t *testing.T) {
 			}
 			request := httptest.NewRequest("GET", "https://example.com/", nil)
 			request.URL.RawQuery = test.query
-			input := fmt.Sprintf(`sig1=("@query" "@query-param";name="%s")`, test.key)
-			signature, err := parseSignatureInput(input[len("sig1="):], "sig1")
+			message, err := parseRequest(request, false, 0, "")
 			if err != nil {
 				t.Fatal(err)
 			}
-			message, err := parseRequest(request, false, 0, "")
+			queryNonASCII := false
+			for i := 0; i < len(test.query); i++ {
+				if test.query[i] > 0x7f {
+					queryNonASCII = true
+					break
+				}
+			}
+			// @query carries RawQuery verbatim. RFC 9421 §2.5 forbids non-ASCII
+			// in the signature base, so covering @query must fail in that case.
+			if queryNonASCII {
+				input := fmt.Sprintf(`sig1=("@query" "@query-param";name="%s")`, test.key)
+				signature, err := parseSignatureInput(input[len("sig1="):], "sig1")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := generateSignatureBase(message, nil, signature.fields, signature.origSigParams); err == nil {
+					t.Fatal("generateSignatureBase() with @query succeeded for non-ASCII RawQuery, want error")
+				}
+			}
+			input := fmt.Sprintf(`sig1=("@query-param";name="%s")`, test.key)
+			if !queryNonASCII {
+				input = fmt.Sprintf(`sig1=("@query" "@query-param";name="%s")`, test.key)
+			}
+			signature, err := parseSignatureInput(input[len("sig1="):], "sig1")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -77,7 +99,12 @@ func TestWHATWGQueryCanonicalization(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := fmt.Sprintf("\"@query\": ?%s\n\"@query-param\";name=\"%s\": %s\n\"@signature-params\": (\"@query\" \"@query-param\";name=\"%s\")", test.query, test.key, test.value, test.key)
+			var want string
+			if queryNonASCII {
+				want = fmt.Sprintf("\"@query-param\";name=\"%s\": %s\n\"@signature-params\": (\"@query-param\";name=\"%s\")", test.key, test.value, test.key)
+			} else {
+				want = fmt.Sprintf("\"@query\": ?%s\n\"@query-param\";name=\"%s\": %s\n\"@signature-params\": (\"@query\" \"@query-param\";name=\"%s\")", test.query, test.key, test.value, test.key)
+			}
 			if base != want {
 				t.Fatalf("signature base = %q, want %q", base, want)
 			}

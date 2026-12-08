@@ -171,12 +171,33 @@ func generateSignatureBase(message, assocMessage *parsedMessage, fields Fields, 
 			}
 		}
 		for _, v := range fieldValues {
+			if err := validateSignatureBaseValue(v); err != nil {
+				return "", fmt.Errorf("component %s: %w", f, err)
+			}
 			inp += fmt.Sprintf("%s: %s\n", f, v)
 		}
 	}
 	inp += fmt.Sprintf("\"%s\": %s", "@signature-params", params)
 	// log.Println("inp:", "\n"+inp)
 	return inp, nil
+}
+
+// validateSignatureBaseValue enforces RFC 9421 §2.5: component values must be
+// ASCII, and the signature-base-line grammar allows only VCHAR / SP / HTAB
+// (no CR, LF, DEL, or other controls; no obs-text).
+func validateSignatureBaseValue(v string) error {
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		switch {
+		case c == '\t' || (c >= ' ' && c <= '~'):
+			continue
+		case c > 0x7f:
+			return fmt.Errorf("contains non-ASCII byte %#x", c)
+		default:
+			return fmt.Errorf("contains invalid byte %#x", c)
+		}
+	}
+	return nil
 }
 
 func generateFieldValues(f field, message parsedMessage, sfTypes *StructuredFieldTypes) ([]string, error) {
