@@ -338,3 +338,24 @@ func mustParseURL(t *testing.T, raw string) *url.URL {
 	require.NoError(t, err)
 	return u
 }
+
+// Server-side requests typically have an empty URL.Host/Scheme; parseMessage
+// fills those on an internal copy and must not write them back to req.URL.
+func TestParseRequestDoesNotMutateCallerURL(t *testing.T) {
+	t.Parallel()
+	req, err := http.NewRequest("GET", "http://example.com/p?x=1", nil)
+	require.NoError(t, err)
+	req.URL = &url.URL{Path: "/p", RawQuery: "x=1"}
+	req.Host = "example.com"
+	require.Empty(t, req.URL.Scheme)
+	require.Empty(t, req.URL.Host)
+
+	msg, err := parseRequest(req, false, 0, "")
+	require.NoError(t, err)
+	assert.Equal(t, "http", msg.derived["@scheme"])
+	assert.Equal(t, "example.com", msg.derived["@authority"])
+	assert.Equal(t, "", req.URL.Scheme)
+	assert.Equal(t, "", req.URL.Host)
+	assert.Equal(t, "/p", req.URL.Path)
+	assert.Equal(t, "x=1", req.URL.RawQuery)
+}

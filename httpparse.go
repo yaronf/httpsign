@@ -252,10 +252,10 @@ func parseMessage(msg *Message, withTrailers bool, maxBodySize int64) (*parsedMe
 			return nil, fmt.Errorf("invalid state: method or url without the other")
 		}
 
-		u = msg.url
-		if u == nil {
-			u = &url.URL{Path: "/"}
-		}
+		// Copy so filling Host/Scheme for derived components does not mutate
+		// the caller's *url.URL (e.g. req.URL after verify).
+		uCopy := *msg.url
+		u = &uCopy
 		if u.Host == "" && msg.authority != "" {
 			u.Host = msg.authority
 		}
