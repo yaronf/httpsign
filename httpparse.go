@@ -126,11 +126,25 @@ func foldFields(fields []string) string {
 	if len(fields) == 0 {
 		return ""
 	}
-	ff := strings.TrimSpace(fields[0])
+	ff := trimHTTPWhitespace(fields[0])
 	for i := 1; i < len(fields); i++ {
-		ff += ", " + strings.TrimSpace(fields[i])
+		ff += ", " + trimHTTPWhitespace(fields[i])
 	}
 	return ff
+}
+
+// trimHTTPWhitespace removes leading and trailing SP and HTAB only (RFC 9110 OWS).
+// strings.TrimSpace is wrong here: it also strips Unicode spaces such as U+00A0.
+func trimHTTPWhitespace(s string) string {
+	start := 0
+	for start < len(s) && (s[start] == ' ' || s[start] == '\t') {
+		start++
+	}
+	end := len(s)
+	for end > start && (s[end-1] == ' ' || s[end-1] == '\t') {
+		end--
+	}
+	return s[start:end]
 }
 
 func derivedComponent(name, v string, components components) {

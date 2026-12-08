@@ -263,9 +263,10 @@ func (message *parsedMessage) getHeader(hdr string, structured, binary, trailer 
 		return nil, err
 	}
 	if binary {
-		s := encodeBytes([]byte(fieldLines[0]))
+		// RFC 9421 §2.1.3 step 3.1: trim leading/trailing whitespace before bs encoding.
+		s := encodeBytes([]byte(trimHTTPWhitespace(fieldLines[0])))
 		for _, v := range fieldLines[1:] {
-			s += ", " + encodeBytes([]byte(v))
+			s += ", " + encodeBytes([]byte(trimHTTPWhitespace(v)))
 		}
 		return []string{s}, nil
 	} else if structured {
