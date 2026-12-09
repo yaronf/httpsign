@@ -208,7 +208,7 @@ func (b *MessageConfig) WithRequest(req *http.Request) *MessageConfig {
 		WithHeaders(req.Header).
 		WithTrailers(req.Trailer).
 		WithBody(&req.Body).
-		WithAuthority(req.Host).
+		WithAuthority(requestAuthority(req)).
 		WithScheme(scheme).
 		WithRequestTarget(req.RequestURI)
 }
@@ -236,7 +236,7 @@ func (b *MessageConfig) WithResponse(res *http.Response, req *http.Request) *Mes
 		if b.scheme != "" {
 			scheme = b.scheme
 		}
-		b = b.WithAssociatedRequest(req.Method, req.URL, req.Header, req.Host, scheme)
+		b = b.WithAssociatedRequest(req.Method, req.URL, req.Header, requestAuthority(req), scheme)
 		b.assocReq.WithRequestTarget(req.RequestURI)
 	}
 

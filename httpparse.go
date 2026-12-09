@@ -42,7 +42,7 @@ func parseRequest(req *http.Request, withTrailers bool, maxBodySize int64, schem
 		headers:       req.Header,
 		trailers:      req.Trailer,
 		body:          &req.Body,
-		authority:     req.Host,
+		authority:     requestAuthority(req),
 		scheme:        scheme,
 		requestTarget: req.RequestURI,
 	}
@@ -156,14 +156,27 @@ func generateReqDerivedComponents(method string, u *url.URL, authority, requestT
 	derivedComponent("@method", method, components)
 	derivedComponent("@target-uri", scTargetURI(u), components)
 	derivedComponent("@path", scPath(u), components)
-	derivedComponent("@authority", canonicalAuthority(u.Scheme, authority), components)
+	derivedComponent("@authority", canonicalAuthority(u.Scheme, effectiveAuthority(authority, u)), components)
 	derivedComponent("@scheme", scScheme(u), components)
 	derivedComponent("@request-target", scRequestTarget(method, u, requestTarget), components)
 	derivedComponent("@query", scQuery(u), components)
 }
 
+// effectiveAuthority prefers an explicit Host / authority string, then URL.Host
+// (client-built requests often leave Request.Host empty while URL.Host is set).
+func effectiveAuthority(authority string, u *url.URL) string {
+	if authority != "" {
+		return authority
+	}
+	if u != nil {
+		return u.Host
+	}
+	return ""
+}
+
 // canonicalAuthority normalizes @authority per RFC 9421 §2.2.3 / HTTP §4.2.3:
 // lowercase hostname, omit default port (443 for https, 80 for http).
+// An empty port (host:) is equivalent to the default port and is omitted.
 func canonicalAuthority(scheme, authority string) string {
 	scheme = strings.ToLower(scheme)
 	host, port, err := net.SplitHostPort(authority)
@@ -172,7 +185,7 @@ func canonicalAuthority(scheme, authority string) string {
 		return strings.ToLower(authority)
 	}
 	host = strings.ToLower(host)
-	if (scheme == "https" && port == "443") || (scheme == "http" && port == "80") {
+	if port == "" || (scheme == "https" && port == "443") || (scheme == "http" && port == "80") {
 		// SplitHostPort returns an unbracketed IPv6 literal; Host-form @authority needs brackets.
 		return formatHostPortless(host)
 	}
@@ -187,6 +200,16 @@ func formatHostPortless(host string) string {
 		return "[" + host + "]"
 	}
 	return host
+}
+
+func requestAuthority(req *http.Request) string {
+	if req.Host != "" {
+		return req.Host
+	}
+	if req.URL != nil {
+		return req.URL.Host
+	}
+	return ""
 }
 
 func scPath(theURL *url.URL) string {
