@@ -56,6 +56,9 @@ func resolvedScheme(schemeFromRequest func(*http.Request) string, req *http.Requ
 }
 
 func applyFieldConstraints(fields Fields) error {
+	if err := rejectDuplicateComponentIdentifiers(fields); err != nil {
+		return err
+	}
 	binaryFields := map[string]bool{"set-cookie": true}
 	for _, f := range fields.f {
 		name, err := f.name()
@@ -71,6 +74,20 @@ func applyFieldConstraints(fields Fields) error {
 		}
 		if binaryFields[name] && !bs {
 			return fmt.Errorf("field %s should be a binary sequence", name)
+		}
+	}
+	return nil
+}
+
+// rejectDuplicateComponentIdentifiers enforces RFC 9421 §2: each component
+// identifier (name + parameters) MUST occur only once. Parameter order is not
+// significant for equality.
+func rejectDuplicateComponentIdentifiers(fields Fields) error {
+	for i := 0; i < len(fields.f); i++ {
+		for j := i + 1; j < len(fields.f); j++ {
+			if fields.f[i].Equal(fields.f[j]) {
+				return fmt.Errorf("duplicate component identifier %s", fields.f[i])
+			}
 		}
 	}
 	return nil
@@ -145,6 +162,9 @@ func encodeBytes(raw []byte) string {
 }
 
 func generateSignatureBase(message, assocMessage *parsedMessage, fields Fields, params string, sfTypes *StructuredFieldTypes) (string, error) {
+	if err := rejectDuplicateComponentIdentifiers(fields); err != nil {
+		return "", err
+	}
 	inp := ""
 	for _, c := range fields.f {
 		f, err := c.asSignatureBase()
