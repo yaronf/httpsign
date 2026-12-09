@@ -124,14 +124,19 @@ func validateMessageHeaders(header http.Header) error {
 }
 
 func foldFields(fields []string) string {
+	return mapJoin(fields, trimHTTPWhitespace)
+}
+
+// mapJoin applies mapFn to each field and joins with ", " (RFC 9421 field combination).
+func mapJoin(fields []string, mapFn func(string) string) string {
 	if len(fields) == 0 {
 		return ""
 	}
-	ff := trimHTTPWhitespace(fields[0])
-	for i := 1; i < len(fields); i++ {
-		ff += ", " + trimHTTPWhitespace(fields[i])
+	parts := make([]string, len(fields))
+	for i, f := range fields {
+		parts[i] = mapFn(f)
 	}
-	return ff
+	return strings.Join(parts, ", ")
 }
 
 // trimHTTPWhitespace removes leading and trailing SP and HTAB only (RFC 9110 OWS).

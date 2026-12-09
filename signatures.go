@@ -284,11 +284,9 @@ func (message *parsedMessage) getHeader(hdr string, structured, binary, trailer 
 	}
 	if binary {
 		// RFC 9421 §2.1.3 step 3.1: trim leading/trailing whitespace before bs encoding.
-		s := encodeBytes([]byte(trimHTTPWhitespace(fieldLines[0])))
-		for _, v := range fieldLines[1:] {
-			s += ", " + encodeBytes([]byte(trimHTTPWhitespace(v)))
-		}
-		return []string{s}, nil
+		return []string{mapJoin(fieldLines, func(v string) string {
+			return encodeBytes([]byte(trimHTTPWhitespace(v)))
+		})}, nil
 	} else if structured {
 		s, err := canonicalizeStructuredField(hdr, fieldLines, kind)
 		if err != nil {
