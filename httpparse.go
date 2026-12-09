@@ -37,13 +37,14 @@ func parseRequest(req *http.Request, withTrailers bool, maxBodySize int64, schem
 	}
 
 	msg := &Message{
-		method:    req.Method,
-		url:       req.URL,
-		headers:   req.Header,
-		trailers:  req.Trailer,
-		body:      &req.Body,
-		authority: req.Host,
-		scheme:    scheme,
+		method:        req.Method,
+		url:           req.URL,
+		headers:       req.Header,
+		trailers:      req.Trailer,
+		body:          &req.Body,
+		authority:     req.Host,
+		scheme:        scheme,
+		requestTarget: req.RequestURI,
 	}
 
 	return parseMessage(msg, withTrailers, maxBodySize)
@@ -151,13 +152,13 @@ func derivedComponent(name, v string, components components) {
 	components[name] = v
 }
 
-func generateReqDerivedComponents(method string, u *url.URL, authority string, components components) {
+func generateReqDerivedComponents(method string, u *url.URL, authority, requestTarget string, components components) {
 	derivedComponent("@method", method, components)
 	derivedComponent("@target-uri", scTargetURI(u), components)
 	derivedComponent("@path", scPath(u), components)
 	derivedComponent("@authority", canonicalAuthority(u.Scheme, authority), components)
 	derivedComponent("@scheme", scScheme(u), components)
-	derivedComponent("@request-target", scRequestTarget(u), components)
+	derivedComponent("@request-target", scRequestTarget(method, u, requestTarget), components)
 	derivedComponent("@query", scQuery(u), components)
 }
 
@@ -189,7 +190,14 @@ func formatHostPortless(host string) string {
 }
 
 func scPath(theURL *url.URL) string {
-	path := theURL.EscapedPath()
+	// Prefer RawPath: EscapedPath() re-encodes when RawPath is not a valid
+	// escaping of Path (e.g. wire "/a{b}" becomes "/a%7Bb%7D"). RFC 9421
+	// §2.2.6 wants the path before decoding percent-encoded octets, i.e. the
+	// form that appeared on the wire / in the request-target.
+	path := theURL.RawPath
+	if path == "" {
+		path = theURL.EscapedPath()
+	}
 	if path == "" {
 		// RFC 9421 §2.2.6 / HTTP §4.2.3: empty path normalizes to "/".
 		return "/"
@@ -201,15 +209,20 @@ func scQuery(url *url.URL) string {
 	return "?" + url.RawQuery
 }
 
-func scRequestTarget(url *url.URL) string {
-	path := url.EscapedPath()
-	if path == "" {
-		path = "/" // Normalize path, issue #8, and see https://www.rfc-editor.org/rfc/rfc9110#section-4.2.3
+func scRequestTarget(method string, u *url.URL, requestTarget string) string {
+	// RFC 9421 §2.2.5: for HTTP/1.1 this is the request-target from the request line.
+	if requestTarget != "" {
+		return requestTarget
 	}
-	if url.RawQuery == "" && !url.ForceQuery {
+	if method == http.MethodConnect {
+		// Authority-form when RequestURI was not preserved (typical client build).
+		return u.Host
+	}
+	path := scPath(u)
+	if u.RawQuery == "" && !u.ForceQuery {
 		return path
 	}
-	return path + "?" + url.RawQuery
+	return path + "?" + u.RawQuery
 }
 
 func scScheme(url *url.URL) string {
@@ -285,7 +298,7 @@ func parseMessage(msg *Message, withTrailers bool, maxBodySize int64) (*parsedMe
 			qParams = parseQueryForSignature(u.RawQuery)
 		}
 
-		generateReqDerivedComponents(msg.method, u, msg.authority, derived)
+		generateReqDerivedComponents(msg.method, u, msg.authority, msg.requestTarget, derived)
 	} else if msg.statusCode != nil {
 		derivedComponent("@status", scStatus(*msg.statusCode), derived)
 	} else {

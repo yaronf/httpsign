@@ -31,12 +31,13 @@ type Message struct {
 	trailers http.Header
 	body     *io.ReadCloser
 
-	method     string
-	url        *url.URL
-	authority  string
-	scheme     string
-	statusCode *int
-	assocReq   *Message
+	method        string
+	url           *url.URL
+	authority     string
+	scheme        string
+	requestTarget string // optional; HTTP/1.1 request-target (RequestURI) when known
+	statusCode    *int
+	assocReq      *Message
 }
 
 // NewMessage constructs a Message from config. Request and response fields must not be mixed.
@@ -79,36 +80,39 @@ func NewMessage(config *MessageConfig) (*Message, error) {
 			return nil, fmt.Errorf("invalid associated request")
 		}
 		assocReq = &Message{
-			method:    method,
-			url:       u,
-			headers:   headers,
-			authority: authority,
-			scheme:    scheme,
+			method:        method,
+			url:           u,
+			headers:       headers,
+			authority:     authority,
+			scheme:        scheme,
+			requestTarget: config.assocReq.requestTarget,
 		}
 	}
 
 	return &Message{
-		headers:    config.headers,
-		trailers:   config.trailers,
-		body:       config.body,
-		method:     config.method,
-		url:        config.url,
-		authority:  config.authority,
-		scheme:     config.scheme,
-		statusCode: config.statusCode,
-		assocReq:   assocReq,
+		headers:       config.headers,
+		trailers:      config.trailers,
+		body:          config.body,
+		method:        config.method,
+		url:           config.url,
+		authority:     config.authority,
+		scheme:        config.scheme,
+		requestTarget: config.requestTarget,
+		statusCode:    config.statusCode,
+		assocReq:      assocReq,
 	}, nil
 }
 
 // MessageConfig builds a [Message] from constituent parts for verification.
 type MessageConfig struct {
-	method    string
-	url       *url.URL
-	headers   http.Header
-	trailers  http.Header
-	body      *io.ReadCloser
-	authority string
-	scheme    string
+	method        string
+	url           *url.URL
+	headers       http.Header
+	trailers      http.Header
+	body          *io.ReadCloser
+	authority     string
+	scheme        string
+	requestTarget string
 
 	statusCode *int
 
@@ -162,6 +166,13 @@ func (b *MessageConfig) WithScheme(scheme string) *MessageConfig {
 	return b
 }
 
+// WithRequestTarget sets the HTTP/1.1 request-target for @request-target
+// (typically req.RequestURI). Empty keeps the library's URL-derived fallback.
+func (b *MessageConfig) WithRequestTarget(requestTarget string) *MessageConfig {
+	b.requestTarget = requestTarget
+	return b
+}
+
 // WithStatusCode sets the response @status.
 func (b *MessageConfig) WithStatusCode(statusCode int) *MessageConfig {
 	b.statusCode = &statusCode
@@ -198,7 +209,8 @@ func (b *MessageConfig) WithRequest(req *http.Request) *MessageConfig {
 		WithTrailers(req.Trailer).
 		WithBody(&req.Body).
 		WithAuthority(req.Host).
-		WithScheme(scheme)
+		WithScheme(scheme).
+		WithRequestTarget(req.RequestURI)
 }
 
 // WithResponse copies fields from an *http.Response; non-nil req attaches ;req components.
@@ -225,6 +237,7 @@ func (b *MessageConfig) WithResponse(res *http.Response, req *http.Request) *Mes
 			scheme = b.scheme
 		}
 		b = b.WithAssociatedRequest(req.Method, req.URL, req.Header, req.Host, scheme)
+		b.assocReq.WithRequestTarget(req.RequestURI)
 	}
 
 	return b
