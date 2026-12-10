@@ -24,6 +24,8 @@ type MessageDetails struct {
 }
 
 // Message represents a parsed HTTP message ready for signature verification.
+// Prefer [VerifyRequest] / [VerifyResponse] when you have an *http.Request / *http.Response.
+// Use Message when you only have constituent parts (for example, a serverless event).
 type Message struct {
 	headers  http.Header
 	trailers http.Header
@@ -37,7 +39,7 @@ type Message struct {
 	assocReq   *Message
 }
 
-// NewMessage constructs a new Message from the provided config.
+// NewMessage constructs a Message from config. Request and response fields must not be mixed.
 func NewMessage(config *MessageConfig) (*Message, error) {
 	if config == nil {
 		config = NewMessageConfig()
@@ -98,7 +100,7 @@ func NewMessage(config *MessageConfig) (*Message, error) {
 	}, nil
 }
 
-// MessageConfig configures a Message for signature verification.
+// MessageConfig builds a [Message] from constituent parts for verification.
 type MessageConfig struct {
 	method    string
 	url       *url.URL
@@ -113,51 +115,60 @@ type MessageConfig struct {
 	assocReq *MessageConfig
 }
 
-// NewMessageConfig returns a new MessageConfig.
+// NewMessageConfig returns an empty MessageConfig.
 func NewMessageConfig() *MessageConfig {
 	return &MessageConfig{}
 }
 
+// WithMethod sets the HTTP method (@method).
 func (b *MessageConfig) WithMethod(method string) *MessageConfig {
 	b.method = method
 	return b
 }
 
+// WithURL sets the request URL for derived components (@path, @query, …).
 func (b *MessageConfig) WithURL(u *url.URL) *MessageConfig {
 	b.url = u
 	return b
 }
 
+// WithHeaders sets the HTTP headers (required).
 func (b *MessageConfig) WithHeaders(headers http.Header) *MessageConfig {
 	b.headers = headers
 	return b
 }
 
+// WithTrailers sets trailer fields (;tr).
 func (b *MessageConfig) WithTrailers(trailers http.Header) *MessageConfig {
 	b.trailers = trailers
 	return b
 }
 
+// WithBody sets the message body (Content-Digest).
 func (b *MessageConfig) WithBody(body *io.ReadCloser) *MessageConfig {
 	b.body = body
 	return b
 }
 
+// WithAuthority sets @authority (typically req.Host; use req.URL.Host if Host is empty).
 func (b *MessageConfig) WithAuthority(authority string) *MessageConfig {
 	b.authority = authority
 	return b
 }
 
+// WithScheme sets @scheme ("http" or "https").
 func (b *MessageConfig) WithScheme(scheme string) *MessageConfig {
 	b.scheme = scheme
 	return b
 }
 
+// WithStatusCode sets the response @status.
 func (b *MessageConfig) WithStatusCode(statusCode int) *MessageConfig {
 	b.statusCode = &statusCode
 	return b
 }
 
+// WithAssociatedRequest attaches the request for ;req on a response.
 func (b *MessageConfig) WithAssociatedRequest(method string, u *url.URL, headers http.Header, authority, scheme string) *MessageConfig {
 	b.assocReq = &MessageConfig{
 		method:    method,
@@ -169,6 +180,7 @@ func (b *MessageConfig) WithAssociatedRequest(method string, u *url.URL, headers
 	return b
 }
 
+// WithRequest copies fields from an *http.Request. Prefer [VerifyRequest] for verification.
 func (b *MessageConfig) WithRequest(req *http.Request) *MessageConfig {
 	if req == nil {
 		return b
@@ -189,10 +201,10 @@ func (b *MessageConfig) WithRequest(req *http.Request) *MessageConfig {
 		WithScheme(scheme)
 }
 
-// WithResponse configures the message from a response and optional associated request.
-// If the scheme was set via WithScheme before WithResponse, that value is used for the
-// associated request's @scheme (e.g. from X-Forwarded-Proto when behind a reverse proxy).
-// Otherwise, the scheme is derived from req.TLS.
+// WithResponse copies fields from an *http.Response; non-nil req attaches ;req components.
+// Prefer [VerifyResponse] for verification.
+// If WithScheme was already set, that value is used for the associated request's @scheme
+// (e.g. X-Forwarded-Proto); otherwise the scheme is derived from req.TLS.
 func (b *MessageConfig) WithResponse(res *http.Response, req *http.Request) *MessageConfig {
 	if res == nil {
 		return b
@@ -218,7 +230,7 @@ func (b *MessageConfig) WithResponse(res *http.Response, req *http.Request) *Mes
 	return b
 }
 
-// Verify verifies a signature on this message.
+// Verify verifies signatureName on this message.
 func (m *Message) Verify(signatureName string, verifier Verifier) (*MessageDetails, error) {
 	_, psiSig, err := verifyDebug(signatureName, verifier, m)
 	if err != nil {
