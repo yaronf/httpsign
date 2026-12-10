@@ -83,7 +83,7 @@ func TestWHATWGQueryCanonicalization(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if _, err := generateSignatureBase(message, nil, signature.fields, signature.origSigParams); err == nil {
+				if _, err := generateSignatureBase(message, nil, signature.fields, signature.origSigParams, nil); err == nil {
 					t.Fatal("generateSignatureBase() with @query succeeded for non-ASCII RawQuery, want error")
 				}
 			}

@@ -42,7 +42,7 @@ func TestBinarySequenceTrimsSPAndHTAB(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := message.getHeader("x-a", false, true, false)
+	got, err := message.getHeader("x-a", false, true, false, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
