@@ -24,7 +24,16 @@ type Signer struct {
 	alg           string
 	config        *SignConfig
 	fields        Fields
+	sfTypes       *StructuredFieldTypes
 	foreignSigner interface{}
+}
+
+// SetStructuredFieldTypes sets the Dictionary/List/Item map for ;sf canonicalization (RFC 9421 §2.1.1).
+// Separate from Fields coverage. Set once after New*; do not mutate the map afterward (including from
+// other goroutines). Missing types fail closed.
+func (s *Signer) SetStructuredFieldTypes(types *StructuredFieldTypes) *Signer {
+	s.sfTypes = types
+	return s
 }
 
 // NewHMACSHA256Signer returns a new Signer structure. Key must be at least 32 bytes long
@@ -258,7 +267,16 @@ type Verifier struct {
 	alg             string
 	config          *VerifyConfig
 	fields          Fields
+	sfTypes         *StructuredFieldTypes
 	foreignVerifier interface{}
+}
+
+// SetStructuredFieldTypes sets the Dictionary/List/Item map for ;sf canonicalization (RFC 9421 §2.1.1).
+// Separate from Fields coverage. Set once after New*; do not mutate the map afterward (including from
+// other goroutines). Missing types fail closed.
+func (v *Verifier) SetStructuredFieldTypes(types *StructuredFieldTypes) *Verifier {
+	v.sfTypes = types
+	return v
 }
 
 // NewHMACSHA256Verifier generates a new Verifier for HMAC-SHA256 signatures. Set config to nil for a default configuration.
