@@ -9,6 +9,9 @@ This directory contains internal documentation for maintainers of the httpsign l
 - **JWS-ALG-POLICY.md** — Foreign-JWS alg allowlist + infer-alg `NewJWSVerifier` (ships in **`v0.6.1`**).
 - **RELEASE-v0.6.0.md** — Shipped **v0.6.0** release notes (archive).
 - **RELEASE-v0.6.1.md** — Shipped **v0.6.1** release notes (archive).
+- **RELEASE-NEXT.md** — Draft notes for the next tagged release (unreleased).
+- **SF-LIST-ITEM-OPTION3.md** — #62 design (implemented on `ys-62`): separate SF type map on Signer/Verifier.
+- **SF-LIST-ITEM-FIELDS-KIND.md** — Parked alternate #62 design (branch `wip/ys-62-sfkind-on-fields` only).
 
 ## Purpose
 

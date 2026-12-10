@@ -73,7 +73,7 @@ func TestWHATWGQueryCanonicalization(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			base, err := generateSignatureBase(message, nil, signature.fields, signature.origSigParams)
+			base, err := generateSignatureBase(message, nil, signature.fields, signature.origSigParams, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -137,7 +137,7 @@ func TestQueryParamDuplicateNameRejected(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := generateSignatureBase(message, nil, signature.fields, signature.origSigParams); err == nil {
+	if _, err := generateSignatureBase(message, nil, signature.fields, signature.origSigParams, nil); err == nil {
 		t.Fatal("generateSignatureBase() succeeded for duplicate query parameter, want error")
 	}
 }

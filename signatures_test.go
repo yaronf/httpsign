@@ -2404,8 +2404,12 @@ func Test_signRequestDebug(t *testing.T) {
 			name: "normal header as SFV, sec. 2.1.1",
 			args: args{
 				signatureName: "sig1",
-				signer:        makeHMACSigner(*NewSignConfig().SignCreated(false), *NewFields().AddStructuredField("example-dict")),
-				req:           readRequest(dict1),
+				signer: (func() Signer {
+					s := makeHMACSigner(*NewSignConfig().SignCreated(false), *NewFields().AddStructuredField("example-dict"))
+					s.SetStructuredFieldTypes(NewStructuredFieldTypes().AddDictionary("example-dict"))
+					return s
+				})(),
+				req: readRequest(dict1),
 			},
 			wantSignatureInput: "sig1=(\"example-dict\";sf);alg=\"hmac-sha256\";keyid=\"test-key-hmac\"",
 			wantSignature:      "sig1=:rYmKiJM/+dqWmK6NsSOSk5KnZIubvwGPCD8TU0CXVd0=:",
@@ -2627,6 +2631,7 @@ func TestOptionalSign(t *testing.T) {
 	f4 := NewFields().AddStructuredFieldExt("x-dictionary", true, false, false).AddStructuredFieldExt("x-not-a-dictionary", true, false, false)
 	signer4, err := NewHMACSHA256Signer(key1, NewSignConfig().setFakeCreated(9999).SetKeyID("key1"), *f4)
 	assert.NoError(t, err, "Could not create signer")
+	signer4.SetStructuredFieldTypes(NewStructuredFieldTypes().AddDictionary("x-dictionary").AddDictionary("x-not-a-dictionary"))
 	signatureInput, _, signatureBase, err = signResponseDebug("sig1", *signer4, res2, nil)
 	assert.NoError(t, err, "Should not fail with structured fields")
 	assert.Equal(t, "sig1=(\"x-dictionary\";sf);created=9999;alg=\"hmac-sha256\";keyid=\"key1\"", signatureInput)

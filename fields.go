@@ -161,13 +161,14 @@ func (f field) queryParam() (bool, string) {
 	return false, ""
 }
 
-// AddQueryParam indicates a request for a specific query parameter to be signed.
+// AddQueryParam adds a specific query parameter to be signed, or required to be covered on verify.
 func (fs *Fields) AddQueryParam(qp string) *Fields {
 	return fs.AddQueryParamExt(qp, false, false, false)
 }
 
-// AddQueryParamExt indicates a request for a specific query parameter to be signed. See type documentation
-// for details on optional parameters. The component can be marked as coming from an associated request.
+// AddQueryParamExt adds a specific query parameter to be signed, or required to be covered on verify.
+// See type documentation for details on optional parameters. The component can be marked as coming from
+// an associated request.
 func (fs *Fields) AddQueryParamExt(qp string, optional, associatedRequest, trailer bool) *Fields {
 	f := fromQueryParam(qp)
 	f.markField(optional, associatedRequest, trailer)
@@ -304,14 +305,15 @@ func (f field) validateVerificationComponentParams() error {
 	return f.validateRFCStringParams()
 }
 
-// AddStructuredField indicates that a header should be interpreted as a structured field, per RFC 8941.
+// AddStructuredField marks a header to be covered with the ;sf flag (RFC 9421 §2.1.1): included when
+// signing, or required on verify. It does not choose Dictionary vs List vs Item; set that with
+// StructuredFieldTypes on the Signer/Verifier (SetStructuredFieldTypes). Missing types fail closed.
 func (fs *Fields) AddStructuredField(hdr string) *Fields {
 	return fs.AddStructuredFieldExt(hdr, false, false, false)
 }
 
-// AddStructuredFieldExt indicates that a header should be interpreted as a structured field, per RFC 8941.
-// See type documentation
-// for details on optional parameters. The component can be marked as coming from an associated request.
+// AddStructuredFieldExt is like AddStructuredField with optional / associated-request / trailer flags.
+// See type documentation for details on optional parameters.
 func (fs *Fields) AddStructuredFieldExt(hdr string, optional, associatedRequest, trailer bool) *Fields {
 	f := fromStructuredField(hdr)
 	f.markField(optional, associatedRequest, trailer)

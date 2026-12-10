@@ -24,7 +24,7 @@ var reservedSigParams = map[string]bool{
 
 func signMessage(config SignConfig, signatureName string, signer Signer, parsedMessage, parsedAssocMessage *parsedMessage,
 	fields Fields) (signatureInput, signature, signatureBase string, err error) {
-	filtered, err := filterOptionalFields(fields, parsedMessage, parsedAssocMessage)
+	filtered, err := filterOptionalFields(fields, parsedMessage, parsedAssocMessage, signer.sfTypes)
 	if err != nil {
 		return "", "", "", err
 	}
@@ -37,7 +37,7 @@ func signMessage(config SignConfig, signatureName string, signer Signer, parsedM
 		return "", "", "", err
 	}
 	signatureInput = fmt.Sprintf("%s=%s", signatureName, sigParams)
-	signatureBase, err = generateSignatureBase(parsedMessage, parsedAssocMessage, filtered, sigParams)
+	signatureBase, err = generateSignatureBase(parsedMessage, parsedAssocMessage, filtered, sigParams, signer.sfTypes)
 	if err != nil {
 		return "", "", "", err
 	}
@@ -88,7 +88,7 @@ func applyVerificationFieldConstraints(fields Fields) error {
 	return nil
 }
 
-func filterOptionalFields(fields Fields, message, assocMessage *parsedMessage) (Fields, error) {
+func filterOptionalFields(fields Fields, message, assocMessage *parsedMessage, sfTypes *StructuredFieldTypes) (Fields, error) {
 	filtered := *NewFields()
 	for _, f := range fields.f {
 		optional, err := f.optional()
@@ -98,19 +98,27 @@ func filterOptionalFields(fields Fields, message, assocMessage *parsedMessage) (
 		if !optional {
 			filtered.f = append(filtered.f, f)
 		} else {
+			// Missing SF types must not look like an absent optional component.
+			if sf, err := f.structuredField(); err != nil {
+				return Fields{}, err
+			} else if sf {
+				if _, err := sfTypes.kindFor(f); err != nil {
+					return Fields{}, err
+				}
+			}
 			assoc, err := f.associatedRequest()
 			if err != nil {
 				return Fields{}, err
 			}
 			if !assoc {
-				_, err := generateFieldValues(f, *message)
+				_, err := generateFieldValues(f, *message, sfTypes)
 				if err == nil { // value was found
 					ff := f.copy()
 					ff.unmarkOptional()
 					filtered.f = append(filtered.f, ff)
 				}
 			} else if assocMessage != nil {
-				_, err := generateFieldValues(f, *assocMessage)
+				_, err := generateFieldValues(f, *assocMessage, sfTypes)
 				if err == nil { // value was found
 					ff := f.copy()
 					ff.unmarkOptional()
@@ -136,7 +144,7 @@ func encodeBytes(raw []byte) string {
 	return s
 }
 
-func generateSignatureBase(message, assocMessage *parsedMessage, fields Fields, params string) (string, error) {
+func generateSignatureBase(message, assocMessage *parsedMessage, fields Fields, params string, sfTypes *StructuredFieldTypes) (string, error) {
 	inp := ""
 	for _, c := range fields.f {
 		f, err := c.asSignatureBase()
@@ -149,7 +157,7 @@ func generateSignatureBase(message, assocMessage *parsedMessage, fields Fields, 
 			return "", err
 		}
 		if !assoc {
-			fieldValues, err = generateFieldValues(c, *message)
+			fieldValues, err = generateFieldValues(c, *message, sfTypes)
 			if err != nil {
 				return "", err
 			}
@@ -157,7 +165,7 @@ func generateSignatureBase(message, assocMessage *parsedMessage, fields Fields, 
 			if assocMessage == nil {
 				return "", fmt.Errorf("required field %s but no associated message", c.String())
 			}
-			fieldValues, err = generateFieldValues(c, *assocMessage)
+			fieldValues, err = generateFieldValues(c, *assocMessage, sfTypes)
 			if err != nil {
 				return "", err
 			}
@@ -171,7 +179,7 @@ func generateSignatureBase(message, assocMessage *parsedMessage, fields Fields, 
 	return inp, nil
 }
 
-func generateFieldValues(f field, message parsedMessage) ([]string, error) {
+func generateFieldValues(f field, message parsedMessage, sfTypes *StructuredFieldTypes) ([]string, error) {
 	ok, name := f.headerName()
 	if ok {
 		if strings.HasPrefix(name, "@") { // derived component
@@ -193,7 +201,14 @@ func generateFieldValues(f field, message parsedMessage) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		return message.getHeader(name, structured, binary, trailer)
+		var kind StructuredFieldKind
+		if structured {
+			kind, err = sfTypes.kindFor(f)
+			if err != nil {
+				return nil, err
+			}
+		}
+		return message.getHeader(name, structured, binary, trailer, kind)
 	}
 	ok, name = f.queryParam()
 	if ok {
@@ -218,33 +233,63 @@ func generateFieldValues(f field, message parsedMessage) ([]string, error) {
 	return nil, fmt.Errorf("unrecognized field %s", f)
 }
 
-func (message *parsedMessage) getHeader(hdr string, structured, binary, trailer bool) ([]string, error) {
+func (message *parsedMessage) getHeader(hdr string, structured, binary, trailer bool, kind StructuredFieldKind) ([]string, error) {
 	if structured && binary {
 		return nil, fmt.Errorf("the \"bs\" and \"sf\" flags are incompatible")
 	}
-	vv, err := message.getRawHeader(hdr, trailer)
+	fieldLines, err := message.getRawHeader(hdr, trailer)
 	if err != nil {
 		return nil, err
 	}
 	if binary {
-		s := encodeBytes([]byte(vv[0]))
-		for _, v := range vv[1:] {
+		s := encodeBytes([]byte(fieldLines[0]))
+		for _, v := range fieldLines[1:] {
 			s += ", " + encodeBytes([]byte(v))
 		}
 		return []string{s}, nil
 	} else if structured {
-		sfv, err := httpsfv.UnmarshalDictionary(vv)
+		s, err := canonicalizeStructuredField(hdr, fieldLines, kind)
 		if err != nil {
-			return nil, fmt.Errorf("could not unmarshal %s, possibly not a structured field: %w", hdr, err)
-		}
-		s, err := httpsfv.Marshal(sfv)
-		if err != nil {
-			return nil, fmt.Errorf("could not re-marshal %s", hdr)
+			return nil, err
 		}
 		return []string{s}, nil
 	} else {
-		return []string{foldFields(vv)}, nil
+		return []string{foldFields(fieldLines)}, nil
 	}
+}
+
+// canonicalizeStructuredField re-marshals a header as Dictionary, List, or Item per RFC 9421 §2.1.1.
+func canonicalizeStructuredField(hdr string, fieldLines []string, kind StructuredFieldKind) (string, error) {
+	var (
+		s   string
+		err error
+	)
+	switch kind {
+	case SFDictionary:
+		sfv, uerr := httpsfv.UnmarshalDictionary(fieldLines)
+		if uerr != nil {
+			return "", fmt.Errorf("could not unmarshal %s as dictionary, possibly not a structured field: %w", hdr, uerr)
+		}
+		s, err = httpsfv.Marshal(sfv)
+	case SFList:
+		sfv, uerr := httpsfv.UnmarshalList(fieldLines)
+		if uerr != nil {
+			return "", fmt.Errorf("could not unmarshal %s as list, possibly not a structured field: %w", hdr, uerr)
+		}
+		s, err = httpsfv.Marshal(sfv)
+	case SFItem:
+		sfv, uerr := httpsfv.UnmarshalItem(fieldLines)
+		if uerr != nil {
+			return "", fmt.Errorf("could not unmarshal %s as item, possibly not a structured field: %w", hdr, uerr)
+		}
+		s, err = httpsfv.Marshal(sfv)
+	default:
+		return "", fmt.Errorf("unknown structured field type for %s", hdr)
+	}
+	if err != nil {
+		return "", fmt.Errorf("could not re-marshal %s: %w", hdr, err)
+	}
+	return s, nil
 }
 
 func (message *parsedMessage) getRawHeader(hdr string, trailer bool) ([]string, error) {
@@ -742,7 +787,7 @@ func extractSignatureFields(signatureName string, verifier *Verifier,
 
 func verifyMessage(config VerifyConfig, verifier Verifier, message, assocMessage *parsedMessage,
 	fields Fields, wantSigRaw []byte, psiSig *psiSignature) (string, error) {
-	filtered, err := filterOptionalFields(fields, message, assocMessage)
+	filtered, err := filterOptionalFields(fields, message, assocMessage, verifier.sfTypes)
 	if err != nil {
 		return "", err
 	}
@@ -756,7 +801,7 @@ func verifyMessage(config VerifyConfig, verifier Verifier, message, assocMessage
 	if err != nil {
 		return "", err
 	}
-	signatureBase, err := generateSignatureBase(message, assocMessage, psiSig.fields, psiSig.origSigParams)
+	signatureBase, err := generateSignatureBase(message, assocMessage, psiSig.fields, psiSig.origSigParams, verifier.sfTypes)
 	if err != nil {
 		return "", err
 	}
