@@ -37,13 +37,14 @@ func parseRequest(req *http.Request, withTrailers bool, maxBodySize int64, schem
 	}
 
 	msg := &Message{
-		method:    req.Method,
-		url:       req.URL,
-		headers:   req.Header,
-		trailers:  req.Trailer,
-		body:      &req.Body,
-		authority: req.Host,
-		scheme:    scheme,
+		method:        req.Method,
+		url:           req.URL,
+		headers:       req.Header,
+		trailers:      req.Trailer,
+		body:          &req.Body,
+		authority:     requestAuthority(req),
+		scheme:        scheme,
+		requestTarget: req.RequestURI,
 	}
 
 	return parseMessage(msg, withTrailers, maxBodySize)
@@ -123,32 +124,64 @@ func validateMessageHeaders(header http.Header) error {
 }
 
 func foldFields(fields []string) string {
+	return mapJoin(fields, trimHTTPWhitespace)
+}
+
+// mapJoin applies mapFn to each field and joins with ", " (RFC 9421 field combination).
+func mapJoin(fields []string, mapFn func(string) string) string {
 	if len(fields) == 0 {
 		return ""
 	}
-	ff := strings.TrimSpace(fields[0])
-	for i := 1; i < len(fields); i++ {
-		ff += ", " + strings.TrimSpace(fields[i])
+	parts := make([]string, len(fields))
+	for i, f := range fields {
+		parts[i] = mapFn(f)
 	}
-	return ff
+	return strings.Join(parts, ", ")
+}
+
+// trimHTTPWhitespace removes leading and trailing SP and HTAB only (RFC 9110 OWS).
+// strings.TrimSpace is wrong here: it also strips Unicode spaces such as U+00A0.
+func trimHTTPWhitespace(s string) string {
+	start := 0
+	for start < len(s) && (s[start] == ' ' || s[start] == '\t') {
+		start++
+	}
+	end := len(s)
+	for end > start && (s[end-1] == ' ' || s[end-1] == '\t') {
+		end--
+	}
+	return s[start:end]
 }
 
 func derivedComponent(name, v string, components components) {
 	components[name] = v
 }
 
-func generateReqDerivedComponents(method string, u *url.URL, authority string, components components) {
+func generateReqDerivedComponents(method string, u *url.URL, authority, requestTarget string, components components) {
 	derivedComponent("@method", method, components)
 	derivedComponent("@target-uri", scTargetURI(u), components)
 	derivedComponent("@path", scPath(u), components)
-	derivedComponent("@authority", canonicalAuthority(u.Scheme, authority), components)
+	derivedComponent("@authority", canonicalAuthority(u.Scheme, effectiveAuthority(authority, u)), components)
 	derivedComponent("@scheme", scScheme(u), components)
-	derivedComponent("@request-target", scRequestTarget(u), components)
+	derivedComponent("@request-target", scRequestTarget(method, u, requestTarget), components)
 	derivedComponent("@query", scQuery(u), components)
+}
+
+// effectiveAuthority prefers an explicit Host / authority string, then URL.Host
+// (client-built requests often leave Request.Host empty while URL.Host is set).
+func effectiveAuthority(authority string, u *url.URL) string {
+	if authority != "" {
+		return authority
+	}
+	if u != nil {
+		return u.Host
+	}
+	return ""
 }
 
 // canonicalAuthority normalizes @authority per RFC 9421 §2.2.3 / HTTP §4.2.3:
 // lowercase hostname, omit default port (443 for https, 80 for http).
+// An empty port (host:) is equivalent to the default port and is omitted.
 func canonicalAuthority(scheme, authority string) string {
 	scheme = strings.ToLower(scheme)
 	host, port, err := net.SplitHostPort(authority)
@@ -157,7 +190,7 @@ func canonicalAuthority(scheme, authority string) string {
 		return strings.ToLower(authority)
 	}
 	host = strings.ToLower(host)
-	if (scheme == "https" && port == "443") || (scheme == "http" && port == "80") {
+	if port == "" || (scheme == "https" && port == "443") || (scheme == "http" && port == "80") {
 		// SplitHostPort returns an unbracketed IPv6 literal; Host-form @authority needs brackets.
 		return formatHostPortless(host)
 	}
@@ -174,8 +207,25 @@ func formatHostPortless(host string) string {
 	return host
 }
 
+func requestAuthority(req *http.Request) string {
+	if req.Host != "" {
+		return req.Host
+	}
+	if req.URL != nil {
+		return req.URL.Host
+	}
+	return ""
+}
+
 func scPath(theURL *url.URL) string {
-	path := theURL.EscapedPath()
+	// Prefer RawPath: EscapedPath() re-encodes when RawPath is not a valid
+	// escaping of Path (e.g. wire "/a{b}" becomes "/a%7Bb%7D"). RFC 9421
+	// §2.2.6 wants the path before decoding percent-encoded octets, i.e. the
+	// form that appeared on the wire / in the request-target.
+	path := theURL.RawPath
+	if path == "" {
+		path = theURL.EscapedPath()
+	}
 	if path == "" {
 		// RFC 9421 §2.2.6 / HTTP §4.2.3: empty path normalizes to "/".
 		return "/"
@@ -187,15 +237,20 @@ func scQuery(url *url.URL) string {
 	return "?" + url.RawQuery
 }
 
-func scRequestTarget(url *url.URL) string {
-	path := url.EscapedPath()
-	if path == "" {
-		path = "/" // Normalize path, issue #8, and see https://www.rfc-editor.org/rfc/rfc9110#section-4.2.3
+func scRequestTarget(method string, u *url.URL, requestTarget string) string {
+	// RFC 9421 §2.2.5: for HTTP/1.1 this is the request-target from the request line.
+	if requestTarget != "" {
+		return requestTarget
 	}
-	if url.RawQuery == "" && !url.ForceQuery {
+	if method == http.MethodConnect {
+		// Authority-form when RequestURI was not preserved (typical client build).
+		return u.Host
+	}
+	path := scPath(u)
+	if u.RawQuery == "" && !u.ForceQuery {
 		return path
 	}
-	return path + "?" + url.RawQuery
+	return path + "?" + u.RawQuery
 }
 
 func scScheme(url *url.URL) string {
@@ -252,10 +307,10 @@ func parseMessage(msg *Message, withTrailers bool, maxBodySize int64) (*parsedMe
 			return nil, fmt.Errorf("invalid state: method or url without the other")
 		}
 
-		u = msg.url
-		if u == nil {
-			u = &url.URL{Path: "/"}
-		}
+		// Copy so filling Host/Scheme for derived components does not mutate
+		// the caller's *url.URL (e.g. req.URL after verify).
+		uCopy := *msg.url
+		u = &uCopy
 		if u.Host == "" && msg.authority != "" {
 			u.Host = msg.authority
 		}
@@ -271,7 +326,7 @@ func parseMessage(msg *Message, withTrailers bool, maxBodySize int64) (*parsedMe
 			qParams = parseQueryForSignature(u.RawQuery)
 		}
 
-		generateReqDerivedComponents(msg.method, u, msg.authority, derived)
+		generateReqDerivedComponents(msg.method, u, msg.authority, msg.requestTarget, derived)
 	} else if msg.statusCode != nil {
 		derivedComponent("@status", scStatus(*msg.statusCode), derived)
 	} else {

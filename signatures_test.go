@@ -2247,7 +2247,6 @@ func TestSchemeFromRequest(t *testing.T) {
 	assert.NoError(t, err, "verification with SetSchemeFromRequest should succeed")
 
 	// Without SetSchemeFromRequest, req.TLS is nil so scheme would be "http" -> verification fails.
-	// Use a fresh request: parseMessage mutates req.URL.Scheme in place, so reuse would give wrong result.
 	req2 := readRequest(httpreq1)
 	req2.Header.Set("X-Forwarded-Proto", "https")
 	req2.URL.Scheme = ""

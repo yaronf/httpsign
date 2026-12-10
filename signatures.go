@@ -56,6 +56,9 @@ func resolvedScheme(schemeFromRequest func(*http.Request) string, req *http.Requ
 }
 
 func applyFieldConstraints(fields Fields) error {
+	if err := rejectDuplicateComponentIdentifiers(fields); err != nil {
+		return err
+	}
 	binaryFields := map[string]bool{"set-cookie": true}
 	for _, f := range fields.f {
 		name, err := f.name()
@@ -71,6 +74,20 @@ func applyFieldConstraints(fields Fields) error {
 		}
 		if binaryFields[name] && !bs {
 			return fmt.Errorf("field %s should be a binary sequence", name)
+		}
+	}
+	return nil
+}
+
+// rejectDuplicateComponentIdentifiers enforces RFC 9421 §2: each component
+// identifier (name + parameters) MUST occur only once. Parameter order is not
+// significant for equality.
+func rejectDuplicateComponentIdentifiers(fields Fields) error {
+	for i := 0; i < len(fields.f); i++ {
+		for j := i + 1; j < len(fields.f); j++ {
+			if fields.f[i].Equal(fields.f[j]) {
+				return fmt.Errorf("duplicate component identifier %s", fields.f[i])
+			}
 		}
 	}
 	return nil
@@ -145,6 +162,9 @@ func encodeBytes(raw []byte) string {
 }
 
 func generateSignatureBase(message, assocMessage *parsedMessage, fields Fields, params string, sfTypes *StructuredFieldTypes) (string, error) {
+	if err := rejectDuplicateComponentIdentifiers(fields); err != nil {
+		return "", err
+	}
 	inp := ""
 	for _, c := range fields.f {
 		f, err := c.asSignatureBase()
@@ -171,12 +191,33 @@ func generateSignatureBase(message, assocMessage *parsedMessage, fields Fields, 
 			}
 		}
 		for _, v := range fieldValues {
+			if err := validateSignatureBaseValue(v); err != nil {
+				return "", fmt.Errorf("component %s: %w", f, err)
+			}
 			inp += fmt.Sprintf("%s: %s\n", f, v)
 		}
 	}
 	inp += fmt.Sprintf("\"%s\": %s", "@signature-params", params)
 	// log.Println("inp:", "\n"+inp)
 	return inp, nil
+}
+
+// validateSignatureBaseValue enforces RFC 9421 §2.5: component values must be
+// ASCII, and the signature-base-line grammar allows only VCHAR / SP / HTAB
+// (no CR, LF, DEL, or other controls; no obs-text).
+func validateSignatureBaseValue(v string) error {
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		switch {
+		case c == '\t' || (c >= ' ' && c <= '~'):
+			continue
+		case c > 0x7f:
+			return fmt.Errorf("contains non-ASCII byte %#x", c)
+		default:
+			return fmt.Errorf("contains invalid byte %#x", c)
+		}
+	}
+	return nil
 }
 
 func generateFieldValues(f field, message parsedMessage, sfTypes *StructuredFieldTypes) ([]string, error) {
@@ -242,11 +283,10 @@ func (message *parsedMessage) getHeader(hdr string, structured, binary, trailer 
 		return nil, err
 	}
 	if binary {
-		s := encodeBytes([]byte(fieldLines[0]))
-		for _, v := range fieldLines[1:] {
-			s += ", " + encodeBytes([]byte(v))
-		}
-		return []string{s}, nil
+		// RFC 9421 §2.1.3 step 3.1: trim leading/trailing whitespace before bs encoding.
+		return []string{mapJoin(fieldLines, func(v string) string {
+			return encodeBytes([]byte(trimHTTPWhitespace(v)))
+		})}, nil
 	} else if structured {
 		s, err := canonicalizeStructuredField(hdr, fieldLines, kind)
 		if err != nil {

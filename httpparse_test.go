@@ -190,65 +190,96 @@ func TestScRequestTarget(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
-		name string
-		u    *url.URL
-		want string
+		name          string
+		method        string
+		u             *url.URL
+		requestTarget string
+		want          string
 	}{
 		{
-			name: "plain path",
-			u:    mustParseURL(t, "https://example.com/foo"),
-			want: "/foo",
+			name:   "plain path",
+			method: http.MethodGet,
+			u:      mustParseURL(t, "https://example.com/foo"),
+			want:   "/foo",
 		},
 		{
-			name: "path with query",
-			u:    mustParseURL(t, "https://example.com/foo?a=b"),
-			want: "/foo?a=b",
+			name:   "path with query",
+			method: http.MethodGet,
+			u:      mustParseURL(t, "https://example.com/foo?a=b"),
+			want:   "/foo?a=b",
 		},
 		{
-			name: "escaped slash in path preserved",
-			u:    mustParseURL(t, "https://example.com/a%2Fb"),
-			want: "/a%2Fb",
+			name:   "escaped slash in path preserved",
+			method: http.MethodGet,
+			u:      mustParseURL(t, "https://example.com/a%2Fb"),
+			want:   "/a%2Fb",
 		},
 		{
-			name: "escaped space in path preserved",
-			u:    mustParseURL(t, "https://example.com/a%20b"),
-			want: "/a%20b",
+			name:   "escaped space in path preserved",
+			method: http.MethodGet,
+			u:      mustParseURL(t, "https://example.com/a%20b"),
+			want:   "/a%20b",
 		},
 		{
-			name: "escaped path with query",
-			u:    mustParseURL(t, "https://example.com/a%2Fb?x=1"),
-			want: "/a%2Fb?x=1",
+			name:   "escaped path with query",
+			method: http.MethodGet,
+			u:      mustParseURL(t, "https://example.com/a%2Fb?x=1"),
+			want:   "/a%2Fb?x=1",
 		},
 		{
-			name: "empty query delimiter preserved",
-			u:    mustParseURL(t, "https://example.com/path?"),
-			want: "/path?",
+			name:   "empty query delimiter preserved",
+			method: http.MethodGet,
+			u:      mustParseURL(t, "https://example.com/path?"),
+			want:   "/path?",
 		},
 		{
-			name: "escaped path with empty query delimiter",
-			u:    mustParseURL(t, "https://example.com/a%2Fb?"),
-			want: "/a%2Fb?",
+			name:   "escaped path with empty query delimiter",
+			method: http.MethodGet,
+			u:      mustParseURL(t, "https://example.com/a%2Fb?"),
+			want:   "/a%2Fb?",
 		},
 		{
-			name: "empty path normalized to slash",
-			u:    mustParseURL(t, "https://example.com"),
-			want: "/",
+			name:   "empty path normalized to slash",
+			method: http.MethodGet,
+			u:      mustParseURL(t, "https://example.com"),
+			want:   "/",
 		},
 		{
-			name: "empty path with empty query delimiter",
-			u:    mustParseURL(t, "https://example.com?"),
-			want: "/?",
+			name:   "empty path with empty query delimiter",
+			method: http.MethodGet,
+			u:      mustParseURL(t, "https://example.com?"),
+			want:   "/?",
 		},
 		{
-			name: "raw path set without re-encoding via Path alone",
-			u:    &url.URL{Path: "/a/b", RawPath: "/a%2Fb"},
-			want: "/a%2Fb",
+			name:   "raw path set without re-encoding via Path alone",
+			method: http.MethodGet,
+			u:      &url.URL{Path: "/a/b", RawPath: "/a%2Fb"},
+			want:   "/a%2Fb",
+		},
+		{
+			name:   "unescaped braces from RawPath",
+			method: http.MethodGet,
+			u:      &url.URL{Path: "/a{b}", RawPath: "/a{b}"},
+			want:   "/a{b}",
+		},
+		{
+			name:   "CONNECT authority-form from Host when RequestURI empty",
+			method: http.MethodConnect,
+			u:      &url.URL{Host: "example.com:443", Path: "/"},
+			want:   "example.com:443",
+		},
+		{
+			name:          "explicit request-target wins",
+			method:        http.MethodGet,
+			u:             &url.URL{Path: "/p", RawQuery: "q=1", Scheme: "http", Host: "example.com"},
+			requestTarget: "http://example.com/p?q=1",
+			want:          "http://example.com/p?q=1",
 		},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, scRequestTarget(tc.u))
+			assert.Equal(t, tc.want, scRequestTarget(tc.method, tc.u, tc.requestTarget))
 		})
 	}
 }
@@ -267,6 +298,8 @@ func TestScPath(t *testing.T) {
 		{name: "empty query delimiter ignored", u: mustParseURL(t, "https://example.com/path?"), want: "/path"},
 		{name: "empty path normalized to slash", u: mustParseURL(t, "https://example.com"), want: "/"},
 		{name: "raw path preserved", u: &url.URL{Path: "/a/b", RawPath: "/a%2Fb"}, want: "/a%2Fb"},
+		{name: "unescaped braces from RawPath", u: &url.URL{Path: "/a{b}", RawPath: "/a{b}"}, want: "/a{b}"},
+		{name: "CONNECT empty path", u: &url.URL{Host: "example.com:443"}, want: "/"},
 	}
 
 	for _, tc := range cases {
@@ -337,4 +370,25 @@ func mustParseURL(t *testing.T, raw string) *url.URL {
 	u, err := url.Parse(raw)
 	require.NoError(t, err)
 	return u
+}
+
+// Server-side requests typically have an empty URL.Host/Scheme; parseMessage
+// fills those on an internal copy and must not write them back to req.URL.
+func TestParseRequestDoesNotMutateCallerURL(t *testing.T) {
+	t.Parallel()
+	req, err := http.NewRequest("GET", "http://example.com/p?x=1", nil)
+	require.NoError(t, err)
+	req.URL = &url.URL{Path: "/p", RawQuery: "x=1"}
+	req.Host = "example.com"
+	require.Empty(t, req.URL.Scheme)
+	require.Empty(t, req.URL.Host)
+
+	msg, err := parseRequest(req, false, 0, "")
+	require.NoError(t, err)
+	assert.Equal(t, "http", msg.derived["@scheme"])
+	assert.Equal(t, "example.com", msg.derived["@authority"])
+	assert.Equal(t, "", req.URL.Scheme)
+	assert.Equal(t, "", req.URL.Host)
+	assert.Equal(t, "/p", req.URL.Path)
+	assert.Equal(t, "x=1", req.URL.RawQuery)
 }
