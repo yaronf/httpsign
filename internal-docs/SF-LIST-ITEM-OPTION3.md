@@ -1,8 +1,8 @@
 # Design note: SF types as a separate map (option 3, #62)
 
-**Status:** Implemented on branch `ys-62` (see also [RELEASE-NEXT.md](RELEASE-NEXT.md)).
+**Status:** Shipped in **v0.7.0** (see [RELEASE-v0.7.0.md](RELEASE-v0.7.0.md)).
 
-**Parked prior approach:** branch `wip/ys-62-sfkind-on-fields`; see [SF-LIST-ITEM-FIELDS-KIND.md](SF-LIST-ITEM-FIELDS-KIND.md) on that branch.
+An earlier draft stored Dictionary/List/Item on `Fields` itself; that was dropped because coverage policy and type are orthogonal.
 
 ## Problem
 
@@ -64,4 +64,4 @@ verifier.SetStructuredFieldTypes(types)
 ## Out of scope
 
 - Type on the wire; auto-detect; §2.1.2 `key`.
-- Retaining kind-on-`Fields` from the parked WIP branch.
+- Retaining kind-on-`Fields`.
