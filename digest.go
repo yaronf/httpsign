@@ -28,8 +28,8 @@ func NewDigestOptions() *DigestOptions {
 	return &DigestOptions{}
 }
 
-// SetMaxBodySize sets the maximum message body size in bytes.
-// Default: 0 (no limit).
+// SetMaxBodySize caps body bytes read for digest generation/validation.
+// Default 0 means no limit.
 func (o *DigestOptions) SetMaxBodySize(maxBytes int64) *DigestOptions {
 	o.MaxBodySize = maxBytes
 	return o

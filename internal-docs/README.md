@@ -12,6 +12,7 @@ This directory contains internal documentation for maintainers of the httpsign l
 - **RELEASE-v0.7.0.md** — Shipped **v0.7.0** release notes (archive).
 - **RELEASE-NEXT.md** — Draft notes for the next tagged release (unreleased).
 - **SF-LIST-ITEM-OPTION3.md** — #62 design (shipped in **v0.7.0**): separate SF type map on Signer/Verifier.
+- **UNBOUNDED-READS.md** — Fix plan for unbounded body reads (GHSA-cj7h-8p27-8rm2): headers-only Details, bounded `*WithTrailers` helpers.
 
 ## Purpose
 

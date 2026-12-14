@@ -100,8 +100,10 @@ func (c *SignConfig) SetKeyID(keyID string) *SignConfig {
 	return c
 }
 
-// SetMaxBodySize sets the maximum message body size in bytes when reading for trailers.
-// Default: 0 (no limit).
+// SetMaxBodySize caps how many body bytes may be buffered when a signature or covered
+// field is in trailers (or when Signature / Signature-Input are absent from headers and
+// the library looks in trailers). Default 0 means no limit. Set a positive value on
+// production signers; this is not only for apps that intentionally use trailers.
 func (c *SignConfig) SetMaxBodySize(maxBytes int64) *SignConfig {
 	c.maxBodySize = maxBytes
 	return c
@@ -219,8 +221,10 @@ func (v *VerifyConfig) SetAllowedTags(allowedTags []string) *VerifyConfig {
 	return v
 }
 
-// SetMaxBodySize sets the maximum message body size in bytes when reading for trailers.
-// Default: 0 (no limit).
+// SetMaxBodySize caps how many body bytes may be buffered when a signature or covered
+// field is in trailers (or when Signature / Signature-Input are absent from headers and
+// the library looks in trailers). Default 0 means no limit. Set a positive value on
+// production verifiers; this is not only for apps that intentionally use trailers.
 func (v *VerifyConfig) SetMaxBodySize(maxBytes int64) *VerifyConfig {
 	v.maxBodySize = maxBytes
 	return v
@@ -353,9 +357,11 @@ func (h *HandlerConfig) SetDigestSchemesRecv(s []string) *HandlerConfig {
 	return h
 }
 
-// SetMaxBodySize sets the maximum message body size in bytes when computing or validating Content-Digest,
-// and when buffering the response body for signing in WrapHandler. When exceeded, WrapHandler returns HTTP 500.
-// Default: 0 (no limit).
+// SetMaxBodySize limits body bytes for Content-Digest, WrapHandler response buffering,
+// and the optional trailer signature pre-check. Oversize response → HTTP 500;
+// oversize pre-check → verify fails before the inner handler runs.
+// Default 0: no response-body limit and no trailer pre-check. VerifyRequest still uses
+// the Verifier's SetMaxBodySize (also default 0 = unlimited). Set both for production.
 func (h *HandlerConfig) SetMaxBodySize(maxBytes int64) *HandlerConfig {
 	h.maxBodySize = maxBytes
 	return h
@@ -432,8 +438,9 @@ func (c *ClientConfig) SetDigestSchemesRecv(s []string) *ClientConfig {
 	return c
 }
 
-// SetMaxBodySize sets the maximum message body size in bytes when computing or validating Content-Digest.
-// Default: 0 (no limit).
+// SetMaxBodySize limits body bytes when computing or validating Content-Digest.
+// Default 0 means no limit. It does not limit VerifyResponse trailer/body reads;
+// set SetMaxBodySize on the Verifier's VerifyConfig for that.
 func (c *ClientConfig) SetMaxBodySize(maxBytes int64) *ClientConfig {
 	c.maxBodySize = maxBytes
 	return c

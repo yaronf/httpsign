@@ -2,6 +2,7 @@ package httpsign
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -11,15 +12,11 @@ import (
 	"time"
 )
 
-// WrapHandler wraps a server's HTTP request handler so that the incoming request is verified
-// and the response is signed. Both operations are optional.
-// The full response body is buffered in memory for signing. Set MaxBodySize to limit buffering;
-// when exceeded, the response is aborted with HTTP 500. WrapHandler is unsuitable for large
-// responses (file downloads, streaming).
-// Side effects: when signing, the wrapped handler adds a Signature and a Signature-input header. If the
-// Content-Digest header is included in the list of signed components, it is generated and added to the response.
-// Note: unlike the standard net.http behavior, for the "Content-Type" header to be signed,
-// it should be created explicitly.
+// WrapHandler optionally verifies the request and signs the response.
+// Signing buffers the full response in memory (not for large/streaming responses).
+// Set HandlerConfig and Verifier SetMaxBodySize in production; see those methods.
+// Side effects when signing: Signature, Signature-Input, and Content-Digest if covered.
+// Content-Type is signed only if the handler sets it (unlike net/http).
 func WrapHandler(h http.Handler, config HandlerConfig) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if config.fetchVerifier != nil {
@@ -163,11 +160,11 @@ func verifyServerRequest(r *http.Request, config HandlerConfig) error {
 	if verifier == nil {
 		return fmt.Errorf("could not fetch a Verifier, check key ID")
 	}
-	details, err := RequestDetails(sigName, r)
+	details, err := requestDetailsForPreCheck(sigName, r, config.maxBodySize)
 	if err != nil {
 		return err
 	}
-	if config.computeDigest && details.Fields.hasHeader("Content-Digest") { // if Content-Digest is signed
+	if config.computeDigest && details != nil && details.Fields.hasHeader("Content-Digest") { // if Content-Digest is signed
 		receivedContentDigest := r.Header.Values("Content-Digest")
 		if r.Body == nil && len(receivedContentDigest) > 0 {
 			return fmt.Errorf("found Content-Digest but no message body")
@@ -178,4 +175,27 @@ func verifyServerRequest(r *http.Request, config HandlerConfig) error {
 		}
 	}
 	return VerifyRequest(sigName, *verifier, r)
+}
+
+// requestDetailsForPreCheck: headers first; trailers only if maxBodySize > 0.
+// Missing signature → nil details (VerifyRequest decides). Oversize body → error.
+func requestDetailsForPreCheck(sigName string, r *http.Request, maxBodySize int64) (*MessageDetails, error) {
+	details, err := RequestDetails(sigName, r)
+	if err == nil {
+		return details, nil
+	}
+	if !errors.Is(err, ErrSignatureNotInHeaders) {
+		return nil, err
+	}
+	if maxBodySize <= 0 {
+		return nil, nil
+	}
+	details, err = RequestDetailsWithTrailers(sigName, r, maxBodySize)
+	if err == nil {
+		return details, nil
+	}
+	if errors.Is(err, ErrSignatureNotInHeaders) {
+		return nil, nil
+	}
+	return nil, err
 }
