@@ -28,15 +28,3 @@ Behavior changes, with default `computeDigest`, if you use `WrapHandler` or `htt
 Also: WrapHandler now validates covered `"content-digest";key=...` against the body. Sign-side auto-generation does the same for `;key`.
 
 Rare sign-side behavior: auto-generation writes a **header** `Content-Digest` only when this message covers a header form. Covering `content-digest;tr` no longer creates that header. Supply the trailer digest yourself when you cover `;tr`.
-
-## Unbounded body reads
-
-- See **Breaking changes** above for Details and SignatureNames.
-- `WrapHandler` trailer pre-check uses `HandlerConfig` max; the peek does not buffer an unlimited body. Maintainer notes: [UNBOUNDED-READS.md](UNBOUNDED-READS.md).
-
-### Operator notes
-
-- On `SignConfig` and `VerifyConfig`, default `SetMaxBodySize(0)` still means unlimited for paths that read the body.
-- Set a positive `VerifyConfig.SetMaxBodySize` in production even if you do not use trailers: missing `Signature` / `Signature-Input` headers still trigger a trailer lookup that buffers the body.
-- For `WrapHandler`, set `HandlerConfig.SetMaxBodySize` and the Verifier's `VerifyConfig.SetMaxBodySize`. Handler max `0` with default `computeDigest` refuses requests whose signature fields are not in headers, and refuses covered trailer `Content-Digest`.
-- `ClientConfig.SetMaxBodySize` bounds Content-Digest body reads and the Client digest pre-check. Response verify body/trailer reads use the Verifier config. Client max `0` with default `computeDigest` has the same fail-closed cases as WrapHandler for trailer digest and missing signature headers.
