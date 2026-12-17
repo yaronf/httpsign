@@ -427,6 +427,40 @@ func (fs *Fields) hasHeader(name string) bool {
 	return false
 }
 
+// componentCoverage reports whether name is covered in any form (bare, ;sf, ;bs, or ;key)
+// and whether as a header field, a trailer (;tr), or both. Unlike hasHeader, ;key / ;name
+// components still match on the field name. Components with ;req are skipped: they bind
+// the associated request, not this message.
+func (fs Fields) componentCoverage(name string) (inHeader, inTrailer bool, err error) {
+	target := strings.ToLower(name)
+	for _, f := range fs.f {
+		n, err := f.name()
+		if err != nil {
+			return false, false, err
+		}
+		if strings.ToLower(n) != target {
+			continue
+		}
+		req, err := f.associatedRequest()
+		if err != nil {
+			return false, false, err
+		}
+		if req {
+			continue
+		}
+		tr, err := f.trailer()
+		if err != nil {
+			return false, false, err
+		}
+		if tr {
+			inTrailer = true
+		} else {
+			inHeader = true
+		}
+	}
+	return inHeader, inTrailer, nil
+}
+
 func (fs *Fields) hasAssociatedRequestFields() (bool, error) {
 	for _, f := range fs.f {
 		req, err := f.associatedRequest()

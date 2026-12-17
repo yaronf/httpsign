@@ -13,8 +13,10 @@ import (
 // The fetchVerifier callback allows to generate a Verifier based on the particular response.
 // Either Verifier or fetchVerifier may be specified, but not both.
 // The client embeds an http.Client, which in most cases can be http.DefaultClient.
-// Side effects: when signing, the Client adds a Signature and a Signature-input header. If the
-// Content-Digest header is included in the list of signed components, it is generated and added to the request.
+// Side effects: when signing, the Client adds a Signature and a Signature-input header. If
+// this request covers a header Content-Digest (including ;key), it is generated and added to the request.
+// Verifying a response with covered trailer Content-Digest, or with signature fields not in
+// headers, requires a positive ClientConfig SetMaxBodySize when computeDigest is enabled.
 type Client struct {
 	config ClientConfig
 	client http.Client
@@ -88,12 +90,28 @@ func verifyClientResponse(req *http.Request, conf ClientConfig, res *http.Respon
 			return fmt.Errorf("fetchVerifier returned a nil verifier")
 		}
 	}
-	receivedContentDigest := res.Header.Values("Content-Digest")
-	if conf.computeDigest &&
-		res.Body != nil && len(receivedContentDigest) > 0 {
-		// verify the header even if not explicitly required by verifier field list
-		err := ValidateContentDigestHeader(receivedContentDigest, &res.Body, conf.digestSchemesRecv, NewDigestOptions().SetMaxBodySize(conf.maxBodySize))
+	if conf.computeDigest && res.Body != nil {
+		details, err := messageDetailsForPreCheck(
+			func() (*MessageDetails, error) { return ResponseDetails(signatureName, res) },
+			func(max int64) (*MessageDetails, error) {
+				return ResponseDetailsWithTrailers(signatureName, res, max)
+			},
+			conf.maxBodySize,
+		)
 		if err != nil {
+			return err
+		}
+		if details == nil {
+			if conf.maxBodySize <= 0 {
+				return fmt.Errorf("Content-Digest validation: %w", ErrMaxBodySizeRequired)
+			}
+			// Signature not found even with a bounded trailer scan; Verify* will fail.
+			if err := validateContentDigests(nil, true, res.Header, res.Trailer, &res.Body,
+				conf.digestSchemesRecv, conf.maxBodySize); err != nil {
+				return err
+			}
+		} else if err := validateContentDigests(&details.Fields, true, res.Header, res.Trailer, &res.Body,
+			conf.digestSchemesRecv, conf.maxBodySize); err != nil {
 			return err
 		}
 	}
@@ -105,13 +123,18 @@ func verifyClientResponse(req *http.Request, conf ClientConfig, res *http.Respon
 }
 
 func signClientRequest(req *http.Request, conf ClientConfig) error {
-	if conf.computeDigest && conf.signer.fields.hasHeader("Content-Digest") &&
-		req.Body != nil && req.Header.Get("Content-Digest") == "" {
-		header, err := GenerateContentDigestHeader(&req.Body, conf.digestSchemesSend, NewDigestOptions().SetMaxBodySize(conf.maxBodySize))
+	if conf.computeDigest && req.Body != nil && req.Header.Get("Content-Digest") == "" {
+		inHeader, _, err := conf.signer.fields.componentCoverage("Content-Digest")
 		if err != nil {
 			return err
 		}
-		req.Header.Set("Content-Digest", header)
+		if inHeader {
+			header, err := GenerateContentDigestHeader(&req.Body, conf.digestSchemesSend, NewDigestOptions().SetMaxBodySize(conf.maxBodySize))
+			if err != nil {
+				return err
+			}
+			req.Header.Set("Content-Digest", header)
+		}
 	}
 	sigInput, sig, err := SignRequest(conf.signatureName, *conf.signer, req)
 	if err != nil {

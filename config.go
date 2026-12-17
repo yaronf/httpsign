@@ -333,10 +333,12 @@ func (h *HandlerConfig) SetLogger(l *log.Logger) *HandlerConfig {
 }
 
 // SetComputeDigest when set to its default value (true), this flag indicates that
-// if the Content-Digest header is in the set of covered components but the header itself is missing,
-// the header value will be computed
-// and added to the message before sending it; conversely in received messages, if Content-Digest is covered, the digest
-// will be computed and validated. Setting the flag to false inhibits this behavior.
+// if Content-Digest is covered (including as a dictionary member) but the header itself is missing,
+// the header value will be computed and added to the message before sending it.
+// On received messages, if Content-Digest is covered in any form, including ;key and ;tr,
+// the digest is validated against the body. Covered trailer Content-Digest requires
+// SetMaxBodySize > 0. If signature fields are not in headers and SetMaxBodySize is 0,
+// verification fails with ErrMaxBodySizeRequired. Setting the flag to false inhibits this behavior.
 func (h *HandlerConfig) SetComputeDigest(b bool) *HandlerConfig {
 	h.computeDigest = b
 	return h
@@ -360,7 +362,10 @@ func (h *HandlerConfig) SetDigestSchemesRecv(s []string) *HandlerConfig {
 // SetMaxBodySize limits body bytes for Content-Digest, WrapHandler response buffering,
 // and the optional trailer signature pre-check. Oversize response → HTTP 500;
 // oversize pre-check → verify fails before the inner handler runs.
-// Default 0: no response-body limit and no trailer pre-check. VerifyRequest still uses
+// Default 0: no response-body limit and no trailer peek on the digest pre-check.
+// With default computeDigest, max 0 refuses covered trailer Content-Digest and
+// refuses requests whose Signature / Signature-Input are not in headers.
+// SetComputeDigest(false) skips those digest checks; VerifyRequest then uses
 // the Verifier's SetMaxBodySize (also default 0 = unlimited). Set both for production.
 func (h *HandlerConfig) SetMaxBodySize(maxBytes int64) *HandlerConfig {
 	h.maxBodySize = maxBytes
@@ -414,10 +419,13 @@ func (c *ClientConfig) SetFetchVerifier(fv func(res *http.Response, req *http.Re
 }
 
 // SetComputeDigest when set to its default value (true), this flag indicates that
-// if the Content-Digest header is in the set of covered components but the header itself is missing,
-// the header value will be computed
-// and added to the message before sending it; conversely in received messages, if Content-Digest is covered, the digest
-// will be computed and validated. Setting the flag to false inhibits this behavior.
+// if Content-Digest is covered (including as a dictionary member) but the header itself is missing,
+// the header value will be computed and added to the request before sending it.
+// On received responses, a present header Content-Digest is validated against the body.
+// If Content-Digest is covered as a trailer, that trailer value is validated too.
+// Covered trailer Content-Digest requires SetMaxBodySize > 0. If signature fields are
+// not in headers and SetMaxBodySize is 0, verification fails with ErrMaxBodySizeRequired.
+// Setting the flag to false inhibits this behavior.
 func (c *ClientConfig) SetComputeDigest(b bool) *ClientConfig {
 	c.computeDigest = b
 	return c
@@ -439,8 +447,10 @@ func (c *ClientConfig) SetDigestSchemesRecv(s []string) *ClientConfig {
 }
 
 // SetMaxBodySize limits body bytes when computing or validating Content-Digest.
-// Default 0 means no limit. It does not limit VerifyResponse trailer/body reads;
-// set SetMaxBodySize on the Verifier's VerifyConfig for that.
+// Default 0 means no limit on header Content-Digest reads. Covered trailer
+// Content-Digest, and a digest pre-check when signature fields are not in headers,
+// require a positive max (otherwise ErrMaxBodySizeRequired). It does not limit
+// VerifyResponse trailer/body reads; set SetMaxBodySize on the Verifier's VerifyConfig for that.
 func (c *ClientConfig) SetMaxBodySize(maxBytes int64) *ClientConfig {
 	c.maxBodySize = maxBytes
 	return c

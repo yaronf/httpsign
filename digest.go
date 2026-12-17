@@ -7,8 +7,10 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
-	"github.com/dunglas/httpsfv"
 	"io"
+	"net/http"
+
+	"github.com/dunglas/httpsfv"
 )
 
 // Constants define the hash algorithm to be used for the digest
@@ -96,6 +98,46 @@ func duplicateBody(body *io.ReadCloser, maxSize int64) (*bytes.Buffer, error) {
 }
 
 var errUnknownDigestScheme = fmt.Errorf("unknown digest scheme")
+
+// validateContentDigests checks Content-Digest against the body for sections covered by fs
+// (header and/or trailer). If alsoHeaderWhenPresent, a header digest is validated whenever
+// present even if not covered (Client behavior). Trailer validation requires maxBodySize > 0.
+func validateContentDigests(fs *Fields, alsoHeaderWhenPresent bool, header, trailer http.Header,
+	body *io.ReadCloser, schemes []string, maxBodySize int64) error {
+	var inHeader, inTrailer bool
+	if fs != nil {
+		var err error
+		inHeader, inTrailer, err = fs.componentCoverage("Content-Digest")
+		if err != nil {
+			return err
+		}
+	}
+	if inTrailer && maxBodySize <= 0 {
+		return fmt.Errorf("Content-Digest trailer validation: %w", ErrMaxBodySizeRequired)
+	}
+	opts := NewDigestOptions().SetMaxBodySize(maxBodySize)
+	headerValues := header.Values("Content-Digest")
+	checkHeader := inHeader || (alsoHeaderWhenPresent && len(headerValues) > 0)
+	if checkHeader {
+		if body == nil || *body == nil {
+			if len(headerValues) > 0 {
+				return fmt.Errorf("found Content-Digest but no message body")
+			}
+		} else if err := ValidateContentDigestHeader(headerValues, body, schemes, opts); err != nil {
+			return err
+		}
+	}
+	if inTrailer {
+		// Read the body to EOF so http.Request/Response fills Trailer; Validate* alone does not.
+		if _, err := duplicateBody(body, maxBodySize); err != nil {
+			return err
+		}
+		if err := ValidateContentDigestHeader(trailer.Values("Content-Digest"), body, schemes, opts); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 func rawDigest(s string, scheme string) ([]byte, error) {
 	switch scheme {

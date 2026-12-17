@@ -2,7 +2,6 @@ package httpsign
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -15,6 +14,8 @@ import (
 // WrapHandler optionally verifies the request and signs the response.
 // Signing buffers the full response in memory (not for large/streaming responses).
 // Set HandlerConfig and Verifier SetMaxBodySize in production; see those methods.
+// With default computeDigest, HandlerConfig max 0 refuses covered trailer Content-Digest
+// and requests whose signature fields are not in headers.
 // Side effects when signing: Signature, Signature-Input, and Content-Digest if covered.
 // Content-Type is signed only if the handler sets it (unlike net/http).
 func WrapHandler(h http.Handler, config HandlerConfig) http.Handler {
@@ -99,14 +100,19 @@ func signServerResponse(wrapped *wrappedResponseWriter, r *http.Request, config 
 		return fmt.Errorf("could not fetch a Signer, check key ID")
 	}
 
-	if signer.fields.hasHeader("Content-Digest") &&
-		wrapped.body != nil && config.computeDigest && wrapped.Header().Get("Content-Digest") == "" {
-		closer := io.NopCloser(bytes.NewReader(wrapped.body.Bytes()))
-		digest, err := GenerateContentDigestHeader(&closer, config.digestSchemesSend, NewDigestOptions().SetMaxBodySize(config.maxBodySize))
+	if config.computeDigest && wrapped.body != nil && wrapped.Header().Get("Content-Digest") == "" {
+		inHeader, _, err := signer.fields.componentCoverage("Content-Digest")
 		if err != nil {
 			return err
 		}
-		wrapped.Header().Add("Content-Digest", digest)
+		if inHeader {
+			closer := io.NopCloser(bytes.NewReader(wrapped.body.Bytes()))
+			digest, err := GenerateContentDigestHeader(&closer, config.digestSchemesSend, NewDigestOptions().SetMaxBodySize(config.maxBodySize))
+			if err != nil {
+				return err
+			}
+			wrapped.Header().Add("Content-Digest", digest)
+		}
 	}
 
 	signatureInput, signature, err := SignResponse(sigName, *signer, &response, r)
@@ -160,42 +166,25 @@ func verifyServerRequest(r *http.Request, config HandlerConfig) error {
 	if verifier == nil {
 		return fmt.Errorf("could not fetch a Verifier, check key ID")
 	}
-	details, err := requestDetailsForPreCheck(sigName, r, config.maxBodySize)
+	details, err := messageDetailsForPreCheck(
+		func() (*MessageDetails, error) { return RequestDetails(sigName, r) },
+		func(max int64) (*MessageDetails, error) { return RequestDetailsWithTrailers(sigName, r, max) },
+		config.maxBodySize,
+	)
 	if err != nil {
 		return err
 	}
-	if config.computeDigest && details != nil && details.Fields.hasHeader("Content-Digest") { // if Content-Digest is signed
-		receivedContentDigest := r.Header.Values("Content-Digest")
-		if r.Body == nil && len(receivedContentDigest) > 0 {
-			return fmt.Errorf("found Content-Digest but no message body")
-		}
-		err := ValidateContentDigestHeader(receivedContentDigest, &r.Body, config.digestSchemesRecv, NewDigestOptions().SetMaxBodySize(config.maxBodySize))
-		if err != nil {
+	if config.computeDigest {
+		if details == nil {
+			// Signature fields not in headers and no body bound to peek trailers:
+			// signed Content-Digest coverage is unknown, so fail closed.
+			if config.maxBodySize <= 0 {
+				return fmt.Errorf("Content-Digest validation: %w", ErrMaxBodySizeRequired)
+			}
+		} else if err := validateContentDigests(&details.Fields, false, r.Header, r.Trailer, &r.Body,
+			config.digestSchemesRecv, config.maxBodySize); err != nil {
 			return err
 		}
 	}
 	return VerifyRequest(sigName, *verifier, r)
-}
-
-// requestDetailsForPreCheck: headers first; trailers only if maxBodySize > 0.
-// Missing signature → nil details (VerifyRequest decides). Oversize body → error.
-func requestDetailsForPreCheck(sigName string, r *http.Request, maxBodySize int64) (*MessageDetails, error) {
-	details, err := RequestDetails(sigName, r)
-	if err == nil {
-		return details, nil
-	}
-	if !errors.Is(err, ErrSignatureNotInHeaders) {
-		return nil, err
-	}
-	if maxBodySize <= 0 {
-		return nil, nil
-	}
-	details, err = RequestDetailsWithTrailers(sigName, r, maxBodySize)
-	if err == nil {
-		return details, nil
-	}
-	if errors.Is(err, ErrSignatureNotInHeaders) {
-		return nil, nil
-	}
-	return nil, err
 }

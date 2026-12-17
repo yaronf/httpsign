@@ -600,8 +600,37 @@ var ErrSignatureNotInHeaders = errors.New("signature not in headers: use Request
 // Use *SignatureNamesWithTrailers with maxBodySize > 0.
 var ErrTrailersRequireMaxBodySize = errors.New("withTrailers requires RequestSignatureNamesWithTrailers or ResponseSignatureNamesWithTrailers with maxBodySize > 0")
 
-// ErrMaxBodySizeRequired means maxBodySize was not positive. Zero is not unlimited here.
+// ErrMaxBodySizeRequired means a body read needed a positive maxBodySize.
+// Zero is not unlimited on *DetailsWithTrailers, *SignatureNamesWithTrailers,
+// or WrapHandler/Client Content-Digest checks that must read trailers.
 var ErrMaxBodySizeRequired = errors.New("maxBodySize must be greater than 0")
+
+// messageDetailsForPreCheck: headers first; trailers only if maxBodySize > 0.
+// Missing signature → nil details (Verify* decides). Oversize body → error.
+func messageDetailsForPreCheck(
+	fromHeaders func() (*MessageDetails, error),
+	fromTrailers func(maxBodySize int64) (*MessageDetails, error),
+	maxBodySize int64,
+) (*MessageDetails, error) {
+	details, err := fromHeaders()
+	if err == nil {
+		return details, nil
+	}
+	if !errors.Is(err, ErrSignatureNotInHeaders) {
+		return nil, err
+	}
+	if maxBodySize <= 0 {
+		return nil, nil
+	}
+	details, err = fromTrailers(maxBodySize)
+	if err == nil {
+		return details, nil
+	}
+	if errors.Is(err, ErrSignatureNotInHeaders) {
+		return nil, nil
+	}
+	return nil, err
+}
 
 // RequestDetails returns metadata for signatureName from request headers only.
 // No body or trailer read; no crypto verify. Missing headers → ErrSignatureNotInHeaders.

@@ -209,8 +209,10 @@ func TestWrapHandlerLargeBodyHandlerMaxOnly(t *testing.T) {
 func TestWrapHandlerUnlimitedPreCheckHonorsVerifierMax(t *testing.T) {
 	const verifierMax int64 = 80
 	body := unreadBody(1 << 20)
+	// computeDigest off: unknown signed coverage is not a digest concern; Verify* still bounds the body.
 	config := NewHandlerConfig().
 		SetLogger(nil).
+		SetComputeDigest(false).
 		SetFetchVerifier(func(r *http.Request) (string, *Verifier) {
 			verifier, _ := NewHMACSHA256Verifier(bytes.Repeat([]byte{1}, 64),
 				NewVerifyConfig().SetMaxBodySize(verifierMax), Headers("@method"))
@@ -226,4 +228,25 @@ func TestWrapHandlerUnlimitedPreCheckHonorsVerifierMax(t *testing.T) {
 
 	assert.Equal(t, http.StatusUnauthorized, rec.Code)
 	assert.Equal(t, verifierMax+1, body.n)
+}
+
+func TestWrapHandlerMissingSignatureHeadersFailsClosedWhenDigestEnabled(t *testing.T) {
+	body := unreadBody(1 << 20)
+	config := NewHandlerConfig().
+		SetLogger(nil).
+		SetFetchVerifier(func(r *http.Request) (string, *Verifier) {
+			verifier, _ := NewHMACSHA256Verifier(bytes.Repeat([]byte{1}, 64),
+				NewVerifyConfig().SetMaxBodySize(80), Headers("@method"))
+			return "sig1", verifier
+		})
+	h := WrapHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Fatal("handler should not run")
+	}), *config)
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "http://example.com/foo", io.NopCloser(body))
+	h.ServeHTTP(rec, req)
+
+	assert.Equal(t, http.StatusUnauthorized, rec.Code)
+	assert.Equal(t, int64(0), body.n)
 }
