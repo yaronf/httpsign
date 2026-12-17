@@ -948,7 +948,13 @@ func verifyMessage(config VerifyConfig, verifier Verifier, message, assocMessage
 	if err != nil {
 		return "", err
 	}
-	return signatureBase, verifySignature(verifier, signatureBase, wantSigRaw)
+	if err := verifySignature(verifier, signatureBase, wantSigRaw); err != nil {
+		return "", err
+	}
+	if err := applyPolicyNonce(psiSig, config); err != nil {
+		return "", err
+	}
+	return signatureBase, nil
 }
 
 func signatureFieldsFromHeaders(header http.Header, name string) ([]byte, *psiSignature, error) {
@@ -999,10 +1005,6 @@ func applyVerificationPolicy(message parsedMessage, psi *psiSignature, config Ve
 	err5 := applyPolicyOthers(psi, config)
 	if err5 != nil {
 		return err5
-	}
-	err6 := applyPolicyNonce(psi, config)
-	if err6 != nil {
-		return err6
 	}
 	return nil
 }

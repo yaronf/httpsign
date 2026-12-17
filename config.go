@@ -146,7 +146,8 @@ type VerifyConfig struct {
 }
 
 // SetNonceValidator sets a callback to validate the nonce parameter during verification.
-// When the signature includes a nonce, the callback is invoked; returning an error fails verification.
+// When the signature includes a nonce, the callback is invoked after the cryptographic
+// signature has verified successfully; returning an error fails verification.
 // Use this for replay prevention: the callback should check that the nonce has not been seen before
 // (e.g. store in a cache or database) and return an error if it has. Nonce uniqueness requires
 // application-layer state—the library does not track seen nonces. Default: nil (no validation).
