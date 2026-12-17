@@ -571,6 +571,8 @@ func signResponseDebug(signatureName string, signer Signer, res *http.Response, 
 }
 
 // VerifyRequest verifies a signed HTTP request. Returns an error if verification failed for any reason, otherwise nil.
+// The signature covers the listed components, not the message body. If Content-Digest is covered,
+// validate it against the body with [ValidateContentDigestHeader]; this function does not.
 func VerifyRequest(signatureName string, verifier Verifier, req *http.Request) error {
 	_, err := verifyRequestDebug(signatureName, verifier, req)
 	return err
@@ -866,6 +868,8 @@ func signatureDetails(label string, signature *psiSignature) (details *MessageDe
 }
 
 // VerifyResponse verifies a signed HTTP response. Returns an error if verification failed for any reason, otherwise nil.
+// The signature covers the listed components, not the message body. If Content-Digest is covered,
+// validate it against the body with [ValidateContentDigestHeader]; this function does not.
 func VerifyResponse(signatureName string, verifier Verifier, res *http.Response, req *http.Request) error {
 	_, err := verifyResponseDebug(signatureName, verifier, res, req)
 	return err

@@ -244,6 +244,8 @@ func (b *MessageConfig) WithResponse(res *http.Response, req *http.Request) *Mes
 }
 
 // Verify verifies signatureName on this message.
+// The signature covers the listed components, not the message body. If Content-Digest is covered,
+// validate it against the body with [ValidateContentDigestHeader]; this method does not.
 func (m *Message) Verify(signatureName string, verifier Verifier) (*MessageDetails, error) {
 	_, psiSig, err := verifyDebug(signatureName, verifier, m)
 	if err != nil {

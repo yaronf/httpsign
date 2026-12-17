@@ -6,7 +6,5 @@
 // WrapHandler installs a wrapper around a normal HTTP message handler.
 // Digest functionality (creation and validation of Content-Digest) is available automatically
 // through the Client and WrapHandler interfaces, otherwise it is available separately.
-// Covered trailer Content-Digest and a digest pre-check when signature fields are not in
-// headers require a positive HandlerConfig or ClientConfig SetMaxBodySize.
 // Use Message and its Verify method if you need more flexibility such as in a non-HTTP context.
 package httpsign
