@@ -102,7 +102,9 @@ var errUnknownDigestScheme = fmt.Errorf("unknown digest scheme")
 // validateContentDigests checks Content-Digest against the body for sections covered by fs
 // (header and/or trailer). If alsoHeaderWhenPresent, a header digest is validated whenever
 // present even if not covered (Client behavior). Trailer validation requires maxBodySize > 0.
-func validateContentDigests(fs *Fields, alsoHeaderWhenPresent bool, header, trailer http.Header,
+// trailer is a pointer so values assigned to Request.Trailer / Response.Trailer after the
+// body is read are visible; net/http may replace a nil Trailer map at EOF.
+func validateContentDigests(fs *Fields, alsoHeaderWhenPresent bool, header http.Header, trailer *http.Header,
 	body *io.ReadCloser, schemes []string, maxBodySize int64) error {
 	var inHeader, inTrailer bool
 	if fs != nil {
@@ -132,7 +134,11 @@ func validateContentDigests(fs *Fields, alsoHeaderWhenPresent bool, header, trai
 		if _, err := duplicateBody(body, maxBodySize); err != nil {
 			return err
 		}
-		if err := ValidateContentDigestHeader(trailer.Values("Content-Digest"), body, schemes, opts); err != nil {
+		var trailerValues []string
+		if trailer != nil {
+			trailerValues = trailer.Values("Content-Digest")
+		}
+		if err := ValidateContentDigestHeader(trailerValues, body, schemes, opts); err != nil {
 			return err
 		}
 	}

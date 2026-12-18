@@ -181,7 +181,7 @@ func verifyServerRequest(r *http.Request, config HandlerConfig) error {
 			if config.maxBodySize <= 0 {
 				return fmt.Errorf("Content-Digest validation: %w", ErrMaxBodySizeRequired)
 			}
-		} else if err := validateContentDigests(&details.Fields, false, r.Header, r.Trailer, &r.Body,
+		} else if err := validateContentDigests(&details.Fields, false, r.Header, &r.Trailer, &r.Body,
 			config.digestSchemesRecv, config.maxBodySize); err != nil {
 			return err
 		}

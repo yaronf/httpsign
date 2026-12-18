@@ -106,11 +106,11 @@ func verifyClientResponse(req *http.Request, conf ClientConfig, res *http.Respon
 				return fmt.Errorf("Content-Digest validation: %w", ErrMaxBodySizeRequired)
 			}
 			// Signature not found even with a bounded trailer scan; Verify* will fail.
-			if err := validateContentDigests(nil, true, res.Header, res.Trailer, &res.Body,
+			if err := validateContentDigests(nil, true, res.Header, &res.Trailer, &res.Body,
 				conf.digestSchemesRecv, conf.maxBodySize); err != nil {
 				return err
 			}
-		} else if err := validateContentDigests(&details.Fields, true, res.Header, res.Trailer, &res.Body,
+		} else if err := validateContentDigests(&details.Fields, true, res.Header, &res.Trailer, &res.Body,
 			conf.digestSchemesRecv, conf.maxBodySize); err != nil {
 			return err
 		}

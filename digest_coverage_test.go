@@ -3,6 +3,7 @@ package httpsign
 import (
 	"bytes"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/base64"
 	"fmt"
 	"io"
@@ -478,3 +479,225 @@ func TestSignClientRequestGeneratesDictContentDigest(t *testing.T) {
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// eofHookReader calls onEOF the first time Read returns io.EOF, including n>0,EOF.
+type eofHookReader struct {
+	r     io.Reader
+	onEOF func()
+	done  bool
+}
+
+func (e *eofHookReader) Read(p []byte) (int, error) {
+	n, err := e.r.Read(p)
+	if err == io.EOF && !e.done {
+		e.done = true
+		if e.onEOF != nil {
+			e.onEOF()
+		}
+	}
+	return n, err
+}
+
+func TestValidateContentDigestsReadsTrailerAssignedAfterBody(t *testing.T) {
+	bodyBytes := []byte("hello trailer")
+	fields := *NewFields().AddHeaderExt("content-digest", false, false, false, true)
+
+	var trailer http.Header
+	body := io.NopCloser(&eofHookReader{
+		r: bytes.NewReader(bodyBytes),
+		onEOF: func() {
+			trailer = http.Header{"Content-Digest": []string{digestOfSHA256(bodyBytes)}}
+		},
+	})
+	err := validateContentDigests(&fields, false, http.Header{}, &trailer, &body, []string{DigestSha256}, 1<<20)
+	require.NoError(t, err)
+
+	trailer = nil
+	body = io.NopCloser(&eofHookReader{
+		r: bytes.NewReader([]byte("other body")),
+		onEOF: func() {
+			trailer = http.Header{"Content-Digest": []string{digestOfSHA256(bodyBytes)}}
+		},
+	})
+	err = validateContentDigests(&fields, false, http.Header{}, &trailer, &body, []string{DigestSha256}, 1<<20)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "digest mismatch")
+}
+
+func http2Client() *http.Client {
+	return &http.Client{Transport: &http.Transport{
+		TLSClientConfig:   &tls.Config{InsecureSkipVerify: true},
+		ForceAttemptHTTP2: true,
+	}}
+}
+
+func startDigestServer(t *testing.T, h2 bool, handler http.Handler) *httptest.Server {
+	t.Helper()
+	if h2 {
+		srv := httptest.NewUnstartedServer(handler)
+		srv.EnableHTTP2 = true
+		srv.StartTLS()
+		return srv
+	}
+	return httptest.NewServer(handler)
+}
+
+func TestWrapHandlerHTTP2TrailerContentDigest(t *testing.T) {
+	key := bytes.Repeat([]byte("k"), 64)
+	fields := *NewFields().
+		AddHeader("@method").
+		AddHeaderExt("content-digest", false, false, false, true)
+	verifier, err := NewHMACSHA256Verifier(key, NewVerifyConfig().SetKeyID("k").SetVerifyCreated(false), fields)
+	require.NoError(t, err)
+
+	legit := []byte("transfer=100&to=alice")
+	forged := []byte("transfer=999999&to=mallory")
+
+	signReq := func(body []byte) (string, string) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "https://example.com/pay", bytes.NewReader(body))
+		req.Trailer = http.Header{"Content-Digest": []string{digestOfSHA256(body)}}
+		sigInput, sig, err := SignRequest("sig1", *mustHMACSigner(t, key, fields), req)
+		require.NoError(t, err)
+		return sigInput, sig
+	}
+
+	send := func(t *testing.T, srv *httptest.Server, body []byte, trailerDigest string, sigInput, sig string) *http.Response {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodPost, srv.URL+"/pay", bytes.NewReader(body))
+		require.NoError(t, err)
+		req.Header.Set("Trailer", "Content-Digest")
+		req.Header.Set("Content-Digest", digestOfSHA256(body))
+		req.Header.Set("Signature-Input", sigInput)
+		req.Header.Set("Signature", sig)
+		req.Trailer = http.Header{"Content-Digest": []string{trailerDigest}}
+		req.ContentLength = -1
+		res, err := http2Client().Do(req)
+		require.NoError(t, err)
+		return res
+	}
+
+	t.Run("matching", func(t *testing.T) {
+		var got []byte
+		cfg := NewHandlerConfig().
+			SetMaxBodySize(1 << 20).
+			SetDigestSchemesRecv([]string{DigestSha256}).
+			SetFetchVerifier(func(r *http.Request) (string, *Verifier) {
+				return "sig1", verifier
+			})
+		srv := startDigestServer(t, true, WrapHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			got, _ = io.ReadAll(r.Body)
+			w.WriteHeader(http.StatusOK)
+		}), *cfg))
+		defer srv.Close()
+
+		sigInput, sig := signReq(legit)
+		res := send(t, srv, legit, digestOfSHA256(legit), sigInput, sig)
+		defer res.Body.Close()
+		assert.Equal(t, http.StatusOK, res.StatusCode)
+		assert.Equal(t, legit, got)
+		assert.Equal(t, "HTTP/2.0", res.Proto)
+	})
+
+	t.Run("body swap", func(t *testing.T) {
+		var got []byte
+		cfg := NewHandlerConfig().
+			SetMaxBodySize(1 << 20).
+			SetDigestSchemesRecv([]string{DigestSha256}).
+			SetFetchVerifier(func(r *http.Request) (string, *Verifier) {
+				return "sig1", verifier
+			})
+		srv := startDigestServer(t, true, WrapHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			got, _ = io.ReadAll(r.Body)
+			w.WriteHeader(http.StatusOK)
+		}), *cfg))
+		defer srv.Close()
+
+		sigInput, sig := signReq(legit)
+		res := send(t, srv, forged, digestOfSHA256(legit), sigInput, sig)
+		defer res.Body.Close()
+		assert.Equal(t, http.StatusUnauthorized, res.StatusCode)
+		assert.Empty(t, got)
+		assert.Equal(t, "HTTP/2.0", res.Proto)
+	})
+}
+
+func TestClientHTTPTrailerContentDigest(t *testing.T) {
+	key := bytes.Repeat([]byte("k"), 64)
+	fields := *NewFields().
+		AddHeader("@status").
+		AddHeaderExt("content-digest", false, false, false, true)
+	verifier, err := NewHMACSHA256Verifier(key, NewVerifyConfig().SetKeyID("k").SetVerifyCreated(false), fields)
+	require.NoError(t, err)
+
+	legit := []byte(`{"balance":100}`)
+	forged := []byte(`{"balance":999999}`)
+
+	serve := func(swap bool) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			base := &http.Response{
+				StatusCode: 200,
+				ProtoMajor: 1,
+				ProtoMinor: 1,
+				Header:     make(http.Header),
+				Trailer:    http.Header{"Content-Digest": []string{digestOfSHA256(legit)}},
+				Body:       io.NopCloser(bytes.NewReader(legit)),
+				Request:    r,
+			}
+			sigInput, sig, err := SignResponse("sig1", *mustHMACSigner(t, key, fields), base, r)
+			require.NoError(t, err)
+			body := legit
+			if swap {
+				body = forged
+			}
+			w.Header().Set("Trailer", "Content-Digest")
+			w.Header().Set("Signature-Input", sigInput)
+			w.Header().Set("Signature", sig)
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(body)
+			w.Header().Set(http.TrailerPrefix+"Content-Digest", digestOfSHA256(legit))
+		})
+	}
+
+	run := func(t *testing.T, h2, swap bool) {
+		t.Helper()
+		srv := startDigestServer(t, h2, serve(swap))
+		defer srv.Close()
+
+		httpClient := http.Client{}
+		if h2 {
+			httpClient = *http2Client()
+		}
+		client := NewClient(httpClient, NewClientConfig().
+			SetSignatureName("sig1").
+			SetVerifier(verifier).
+			SetMaxBodySize(1<<20).
+			SetDigestSchemesRecv([]string{DigestSha256}))
+		res, err := client.Do(mustGet(t, srv.URL+"/bal"))
+		if swap {
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "digest mismatch")
+			return
+		}
+		require.NoError(t, err)
+		defer res.Body.Close()
+		got, err := io.ReadAll(res.Body)
+		require.NoError(t, err)
+		assert.Equal(t, legit, got)
+		if h2 {
+			assert.Equal(t, "HTTP/2.0", res.Proto)
+		}
+	}
+
+	t.Run("HTTP/1.1 matching", func(t *testing.T) { run(t, false, false) })
+	t.Run("HTTP/1.1 body swap", func(t *testing.T) { run(t, false, true) })
+	t.Run("HTTP/2 matching", func(t *testing.T) { run(t, true, false) })
+	t.Run("HTTP/2 body swap", func(t *testing.T) { run(t, true, true) })
+}
+
+func mustGet(t *testing.T, rawURL string) *http.Request {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
+	require.NoError(t, err)
+	return req
+}
