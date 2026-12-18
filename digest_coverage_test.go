@@ -70,7 +70,7 @@ func TestWrapHandlerRejectsBodySwapWithDictContentDigest(t *testing.T) {
 
 	res, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	assert.Equal(t, http.StatusUnauthorized, res.StatusCode, "body swap with ;key digest must be refused")
 	assert.Empty(t, got)
 }
@@ -112,7 +112,7 @@ func TestWrapHandlerAcceptsMatchingDictContentDigest(t *testing.T) {
 
 	res, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	assert.Equal(t, http.StatusOK, res.StatusCode)
 	assert.Equal(t, body, got)
 }
@@ -162,7 +162,7 @@ func TestWrapHandlerRejectsBodySwapWithTrailerContentDigest(t *testing.T) {
 
 	res, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	assert.Equal(t, http.StatusUnauthorized, res.StatusCode, "body swap with ;tr digest must be refused")
 	assert.Empty(t, got)
 }
@@ -208,7 +208,7 @@ func TestWrapHandlerAcceptsMatchingTrailerContentDigest(t *testing.T) {
 
 	res, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	assert.Equal(t, http.StatusOK, res.StatusCode)
 	assert.Equal(t, body, got)
 }
@@ -250,7 +250,7 @@ func TestWrapHandlerTrailerContentDigestRequiresMaxBodySize(t *testing.T) {
 
 	res, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	assert.Equal(t, http.StatusUnauthorized, res.StatusCode)
 }
 
@@ -342,7 +342,7 @@ func TestClientAcceptsMatchingTrailerContentDigest(t *testing.T) {
 	require.NoError(t, err)
 	res, err := client.Do(req)
 	require.NoError(t, err)
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	got, err := io.ReadAll(res.Body)
 	require.NoError(t, err)
 	assert.Equal(t, body, got)
@@ -417,7 +417,7 @@ func TestWrapHandlerTrailerSignatureRequiresMaxBodySize(t *testing.T) {
 
 	res, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	assert.Equal(t, http.StatusUnauthorized, res.StatusCode)
 }
 
@@ -456,7 +456,7 @@ func TestClientRequestContentDigestReqDoesNotValidateResponseBody(t *testing.T) 
 	req.Header.Set("Content-Digest", digestOfSHA256(reqBody))
 	res, err := client.Do(req)
 	require.NoError(t, err)
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	got, err := io.ReadAll(res.Body)
 	require.NoError(t, err)
 	assert.Equal(t, resBody, got)
@@ -593,7 +593,7 @@ func TestWrapHandlerHTTP2TrailerContentDigest(t *testing.T) {
 
 		sigInput, sig := signReq(legit)
 		res := send(t, srv, legit, digestOfSHA256(legit), sigInput, sig)
-		defer res.Body.Close()
+		defer func() { _ = res.Body.Close() }()
 		assert.Equal(t, http.StatusOK, res.StatusCode)
 		assert.Equal(t, legit, got)
 		assert.Equal(t, "HTTP/2.0", res.Proto)
@@ -615,7 +615,7 @@ func TestWrapHandlerHTTP2TrailerContentDigest(t *testing.T) {
 
 		sigInput, sig := signReq(legit)
 		res := send(t, srv, forged, digestOfSHA256(legit), sigInput, sig)
-		defer res.Body.Close()
+		defer func() { _ = res.Body.Close() }()
 		assert.Equal(t, http.StatusUnauthorized, res.StatusCode)
 		assert.Empty(t, got)
 		assert.Equal(t, "HTTP/2.0", res.Proto)
@@ -680,7 +680,7 @@ func TestClientHTTPTrailerContentDigest(t *testing.T) {
 			return
 		}
 		require.NoError(t, err)
-		defer res.Body.Close()
+		defer func() { _ = res.Body.Close() }()
 		got, err := io.ReadAll(res.Body)
 		require.NoError(t, err)
 		assert.Equal(t, legit, got)

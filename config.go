@@ -100,10 +100,8 @@ func (c *SignConfig) SetKeyID(keyID string) *SignConfig {
 	return c
 }
 
-// SetMaxBodySize caps how many body bytes may be buffered when a signature or covered
-// field is in trailers (or when Signature / Signature-Input are absent from headers and
-// the library looks in trailers). Default 0 means no limit. Set a positive value on
-// production signers; this is not only for apps that intentionally use trailers.
+// SetMaxBodySize sets the maximum message body size in bytes when reading for trailers.
+// Default: 0 (no limit).
 func (c *SignConfig) SetMaxBodySize(maxBytes int64) *SignConfig {
 	c.maxBodySize = maxBytes
 	return c
@@ -146,8 +144,8 @@ type VerifyConfig struct {
 }
 
 // SetNonceValidator sets a callback to validate the nonce parameter during verification.
-// When the signature includes a nonce, the callback is invoked after the cryptographic
-// signature has verified successfully; returning an error fails verification.
+// When the signature includes a nonce, the callback is invoked after the signature verifies;
+// returning an error fails verification.
 // Use this for replay prevention: the callback should check that the nonce has not been seen before
 // (e.g. store in a cache or database) and return an error if it has. Nonce uniqueness requires
 // application-layer state—the library does not track seen nonces. Default: nil (no validation).
@@ -222,10 +220,8 @@ func (v *VerifyConfig) SetAllowedTags(allowedTags []string) *VerifyConfig {
 	return v
 }
 
-// SetMaxBodySize caps how many body bytes may be buffered when a signature or covered
-// field is in trailers (or when Signature / Signature-Input are absent from headers and
-// the library looks in trailers). Default 0 means no limit. Set a positive value on
-// production verifiers; this is not only for apps that intentionally use trailers.
+// SetMaxBodySize sets the maximum message body size in bytes when reading for trailers.
+// Default: 0 (no limit).
 func (v *VerifyConfig) SetMaxBodySize(maxBytes int64) *VerifyConfig {
 	v.maxBodySize = maxBytes
 	return v
@@ -334,12 +330,11 @@ func (h *HandlerConfig) SetLogger(l *log.Logger) *HandlerConfig {
 }
 
 // SetComputeDigest when set to its default value (true), this flag indicates that
-// if Content-Digest is covered (including as a dictionary member) but the header itself is missing,
+// if Content-Digest is covered but the header itself is missing,
 // the header value will be computed and added to the message before sending it.
-// On received messages, if Content-Digest is covered in any form, including ;key and ;tr,
-// the digest is validated against the body. Covered trailer Content-Digest requires
-// SetMaxBodySize > 0. If signature fields are not in headers and SetMaxBodySize is 0,
-// verification fails with ErrMaxBodySizeRequired. Setting the flag to false inhibits this behavior.
+// On received messages, if Content-Digest is covered, the digest is validated against the body.
+// Covered trailer Content-Digest requires SetMaxBodySize > 0.
+// Setting the flag to false inhibits this behavior.
 func (h *HandlerConfig) SetComputeDigest(b bool) *HandlerConfig {
 	h.computeDigest = b
 	return h
@@ -360,14 +355,10 @@ func (h *HandlerConfig) SetDigestSchemesRecv(s []string) *HandlerConfig {
 	return h
 }
 
-// SetMaxBodySize limits body bytes for Content-Digest, WrapHandler response buffering,
-// and the optional trailer signature pre-check. Oversize response → HTTP 500;
-// oversize pre-check → verify fails before the inner handler runs.
-// Default 0: no response-body limit and no trailer peek on the digest pre-check.
-// With default computeDigest, max 0 refuses covered trailer Content-Digest and
-// refuses requests whose Signature / Signature-Input are not in headers.
-// SetComputeDigest(false) skips those digest checks; VerifyRequest then uses
-// the Verifier's SetMaxBodySize (also default 0 = unlimited). Set both for production.
+// SetMaxBodySize sets the maximum message body size in bytes when computing or validating Content-Digest,
+// buffering the response body for signing in WrapHandler, and reading trailers.
+// When exceeded, WrapHandler returns HTTP 500. Default: 0 (no limit).
+// Covered trailer Content-Digest requires a positive value.
 func (h *HandlerConfig) SetMaxBodySize(maxBytes int64) *HandlerConfig {
 	h.maxBodySize = maxBytes
 	return h
@@ -420,12 +411,10 @@ func (c *ClientConfig) SetFetchVerifier(fv func(res *http.Response, req *http.Re
 }
 
 // SetComputeDigest when set to its default value (true), this flag indicates that
-// if Content-Digest is covered (including as a dictionary member) but the header itself is missing,
+// if Content-Digest is covered but the header itself is missing,
 // the header value will be computed and added to the request before sending it.
-// On received responses, a present header Content-Digest is validated against the body.
-// If Content-Digest is covered as a trailer, that trailer value is validated too.
-// Covered trailer Content-Digest requires SetMaxBodySize > 0. If signature fields are
-// not in headers and SetMaxBodySize is 0, verification fails with ErrMaxBodySizeRequired.
+// On received responses, if Content-Digest is present or covered, the digest is validated against the body.
+// Covered trailer Content-Digest requires SetMaxBodySize > 0.
 // Setting the flag to false inhibits this behavior.
 func (c *ClientConfig) SetComputeDigest(b bool) *ClientConfig {
 	c.computeDigest = b
@@ -447,11 +436,9 @@ func (c *ClientConfig) SetDigestSchemesRecv(s []string) *ClientConfig {
 	return c
 }
 
-// SetMaxBodySize limits body bytes when computing or validating Content-Digest.
-// Default 0 means no limit on header Content-Digest reads. Covered trailer
-// Content-Digest, and a digest pre-check when signature fields are not in headers,
-// require a positive max (otherwise ErrMaxBodySizeRequired). It does not limit
-// VerifyResponse trailer/body reads; set SetMaxBodySize on the Verifier's VerifyConfig for that.
+// SetMaxBodySize sets the maximum message body size in bytes when computing or validating Content-Digest.
+// Default: 0 (no limit). Covered trailer Content-Digest requires a positive value.
+// VerifyResponse trailer reads use the Verifier's SetMaxBodySize.
 func (c *ClientConfig) SetMaxBodySize(maxBytes int64) *ClientConfig {
 	c.maxBodySize = maxBytes
 	return c
