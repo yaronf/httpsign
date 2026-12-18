@@ -1,6 +1,6 @@
 # Unbounded body reads
 
-Maintainer record for the headers-only Details / bounded trailer-discovery change. Not user-facing release notes. User-facing text lives in `README.md` and `RELEASE-NEXT.md`.
+Maintainer record for the headers-only Details / bounded trailer-discovery change. Not user-facing release notes. User-facing text lives in `README.md` and `RELEASE-v0.7.1.md`.
 
 ## Scope
 
@@ -12,7 +12,7 @@ Maintainer record for the headers-only Details / bounded trailer-discovery chang
 
 **Out of scope:**
 
-- Content-Digest coverage and trailer-digest validation (`WrapHandler` / `Client`). Those sit on the bounded peek above; see `RELEASE-NEXT.md`.
+- Content-Digest coverage and trailer-digest validation (`WrapHandler` / `Client`). Those sit on the bounded peek above; see `RELEASE-v0.7.1.md`.
 - Nonce validator ordering relative to cryptographic verify.
 - Header-size caps inside this library. Server request headers stay with `http.Server.MaxHeaderBytes` (and proxies).
 - SFV parser allocation. Cap input at the HTTP stack; parser cost is upstream.
@@ -49,7 +49,7 @@ Some callers use trailer-only signatures with Details. Trailer discovery stays a
 - If `maxBodySize <= 0` and the signature is not in headers: do not scan. Never `duplicateBody` with 0 on this peek.
 - Trailer **verification** remains on `VerifyRequest`.
 
-A later Content-Digest change uses this peek. When `computeDigest` is on and the peek cannot load signed coverage (`maxBodySize <= 0` and signature fields not in headers), WrapHandler and Client fail closed with `ErrMaxBodySizeRequired`. That rule belongs to the digest notes in `RELEASE-NEXT.md`, not to this body-limit change.
+A later Content-Digest change uses this peek. When `computeDigest` is on and the peek cannot load signed coverage (`maxBodySize <= 0` and signature fields not in headers), WrapHandler and Client fail closed with `ErrMaxBodySizeRequired`. That rule belongs to the digest notes in `RELEASE-v0.7.1.md`, not to this body-limit change.
 
 ### 2. SignatureNames: keep the signature, loud error
 
