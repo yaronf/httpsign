@@ -144,7 +144,8 @@ type VerifyConfig struct {
 }
 
 // SetNonceValidator sets a callback to validate the nonce parameter during verification.
-// When the signature includes a nonce, the callback is invoked; returning an error fails verification.
+// When the signature includes a nonce, the callback is invoked after the signature verifies;
+// returning an error fails verification.
 // Use this for replay prevention: the callback should check that the nonce has not been seen before
 // (e.g. store in a cache or database) and return an error if it has. Nonce uniqueness requires
 // application-layer state—the library does not track seen nonces. Default: nil (no validation).
@@ -329,10 +330,11 @@ func (h *HandlerConfig) SetLogger(l *log.Logger) *HandlerConfig {
 }
 
 // SetComputeDigest when set to its default value (true), this flag indicates that
-// if the Content-Digest header is in the set of covered components but the header itself is missing,
-// the header value will be computed
-// and added to the message before sending it; conversely in received messages, if Content-Digest is covered, the digest
-// will be computed and validated. Setting the flag to false inhibits this behavior.
+// if Content-Digest is covered but the header itself is missing,
+// the header value will be computed and added to the message before sending it.
+// On received messages, if Content-Digest is covered, the digest is validated against the body.
+// Covered trailer Content-Digest requires SetMaxBodySize > 0.
+// Setting the flag to false inhibits this behavior.
 func (h *HandlerConfig) SetComputeDigest(b bool) *HandlerConfig {
 	h.computeDigest = b
 	return h
@@ -354,8 +356,9 @@ func (h *HandlerConfig) SetDigestSchemesRecv(s []string) *HandlerConfig {
 }
 
 // SetMaxBodySize sets the maximum message body size in bytes when computing or validating Content-Digest,
-// and when buffering the response body for signing in WrapHandler. When exceeded, WrapHandler returns HTTP 500.
-// Default: 0 (no limit).
+// buffering the response body for signing in WrapHandler, and reading trailers.
+// When exceeded, WrapHandler returns HTTP 500. Default: 0 (no limit).
+// Covered trailer Content-Digest requires a positive value.
 func (h *HandlerConfig) SetMaxBodySize(maxBytes int64) *HandlerConfig {
 	h.maxBodySize = maxBytes
 	return h
@@ -408,10 +411,11 @@ func (c *ClientConfig) SetFetchVerifier(fv func(res *http.Response, req *http.Re
 }
 
 // SetComputeDigest when set to its default value (true), this flag indicates that
-// if the Content-Digest header is in the set of covered components but the header itself is missing,
-// the header value will be computed
-// and added to the message before sending it; conversely in received messages, if Content-Digest is covered, the digest
-// will be computed and validated. Setting the flag to false inhibits this behavior.
+// if Content-Digest is covered but the header itself is missing,
+// the header value will be computed and added to the request before sending it.
+// On received responses, if Content-Digest is present or covered, the digest is validated against the body.
+// Covered trailer Content-Digest requires SetMaxBodySize > 0.
+// Setting the flag to false inhibits this behavior.
 func (c *ClientConfig) SetComputeDigest(b bool) *ClientConfig {
 	c.computeDigest = b
 	return c
@@ -433,7 +437,8 @@ func (c *ClientConfig) SetDigestSchemesRecv(s []string) *ClientConfig {
 }
 
 // SetMaxBodySize sets the maximum message body size in bytes when computing or validating Content-Digest.
-// Default: 0 (no limit).
+// Default: 0 (no limit). Covered trailer Content-Digest requires a positive value.
+// VerifyResponse trailer reads use the Verifier's SetMaxBodySize.
 func (c *ClientConfig) SetMaxBodySize(maxBytes int64) *ClientConfig {
 	c.maxBodySize = maxBytes
 	return c

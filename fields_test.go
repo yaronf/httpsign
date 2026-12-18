@@ -57,6 +57,51 @@ func TestFields_asSignatureInput(t *testing.T) {
 	}
 }
 
+func TestFields_componentCoverage(t *testing.T) {
+	t.Run("dict key", func(t *testing.T) {
+		fs := *NewFields().AddDictHeader("content-digest", "sha-256")
+		inH, inT, err := fs.componentCoverage("content-digest")
+		require.NoError(t, err)
+		assert.True(t, inH)
+		assert.False(t, inT)
+	})
+	t.Run("trailer", func(t *testing.T) {
+		fs := *NewFields().AddHeaderExt("content-digest", false, false, false, true)
+		inH, inT, err := fs.componentCoverage("Content-Digest")
+		require.NoError(t, err)
+		assert.False(t, inH)
+		assert.True(t, inT)
+	})
+	t.Run("bare", func(t *testing.T) {
+		fs := *NewFields().AddHeaders("content-digest")
+		inH, inT, err := fs.componentCoverage("content-digest")
+		require.NoError(t, err)
+		assert.True(t, inH)
+		assert.False(t, inT)
+	})
+	t.Run("absent", func(t *testing.T) {
+		fs := *NewFields().AddHeaders("@method")
+		inH, inT, err := fs.componentCoverage("content-digest")
+		require.NoError(t, err)
+		assert.False(t, inH)
+		assert.False(t, inT)
+	})
+	t.Run("other header name", func(t *testing.T) {
+		fs := *NewFields().AddDictHeader("example-dict", "a")
+		inH, inT, err := fs.componentCoverage("example-dict")
+		require.NoError(t, err)
+		assert.True(t, inH)
+		assert.False(t, inT)
+	})
+	t.Run("associated request skipped", func(t *testing.T) {
+		fs := *NewFields().AddRequestComponent("content-digest")
+		inH, inT, err := fs.componentCoverage("content-digest")
+		require.NoError(t, err)
+		assert.False(t, inH)
+		assert.False(t, inT)
+	})
+}
+
 func TestFields_hasHeader(t *testing.T) {
 	tests := []struct {
 		name   string

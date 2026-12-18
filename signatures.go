@@ -571,6 +571,8 @@ func signResponseDebug(signatureName string, signer Signer, res *http.Response, 
 }
 
 // VerifyRequest verifies a signed HTTP request. Returns an error if verification failed for any reason, otherwise nil.
+// The signature covers the listed components, not the message body. If Content-Digest is covered,
+// validate it against the body with [ValidateContentDigestHeader]; this function does not.
 func VerifyRequest(signatureName string, verifier Verifier, req *http.Request) error {
 	_, err := verifyRequestDebug(signatureName, verifier, req)
 	return err
@@ -592,19 +594,62 @@ func verifyRequestDebug(signatureName string, verifier Verifier, req *http.Reque
 	return
 }
 
-// RequestDetails parses a signed request and returns the key ID and optionally the algorithm used in the given signature.
-func RequestDetails(signatureName string, req *http.Request) (details *MessageDetails, err error) {
+// ErrSignatureNotInHeaders means Signature / Signature-Input are absent from headers.
+// Use *DetailsWithTrailers or Verify*.
+var ErrSignatureNotInHeaders = errors.New("signature not in headers: use RequestDetailsWithTrailers, ResponseDetailsWithTrailers, or Verify*")
+
+// ErrTrailersRequireMaxBodySize means withTrailers was true on *SignatureNames.
+// Use *SignatureNamesWithTrailers with maxBodySize > 0.
+var ErrTrailersRequireMaxBodySize = errors.New("withTrailers requires RequestSignatureNamesWithTrailers or ResponseSignatureNamesWithTrailers with maxBodySize > 0")
+
+// ErrMaxBodySizeRequired means a body read needed a positive maxBodySize.
+// Zero is not unlimited on *DetailsWithTrailers, *SignatureNamesWithTrailers,
+// or WrapHandler/Client Content-Digest checks that must read trailers.
+var ErrMaxBodySizeRequired = errors.New("maxBodySize must be greater than 0")
+
+// messageDetailsForPreCheck: headers first; trailers only if maxBodySize > 0.
+// Missing signature → nil details (Verify* decides). Oversize body → error.
+func messageDetailsForPreCheck(
+	fromHeaders func() (*MessageDetails, error),
+	fromTrailers func(maxBodySize int64) (*MessageDetails, error),
+	maxBodySize int64,
+) (*MessageDetails, error) {
+	details, err := fromHeaders()
+	if err == nil {
+		return details, nil
+	}
+	if !errors.Is(err, ErrSignatureNotInHeaders) {
+		return nil, err
+	}
+	if maxBodySize <= 0 {
+		return nil, nil
+	}
+	details, err = fromTrailers(maxBodySize)
+	if err == nil {
+		return details, nil
+	}
+	if errors.Is(err, ErrSignatureNotInHeaders) {
+		return nil, nil
+	}
+	return nil, err
+}
+
+// RequestDetails returns metadata for signatureName from request headers only.
+// No body or trailer read; no crypto verify. Missing headers → ErrSignatureNotInHeaders.
+func RequestDetails(signatureName string, req *http.Request) (*MessageDetails, error) {
 	if req == nil {
 		return nil, fmt.Errorf("nil request")
 	}
-	if signatureName == "" {
-		return nil, fmt.Errorf("empty signature name")
+	return messageDetailsFromHeaders(signatureName, req.Header)
+}
+
+// RequestDetailsWithTrailers is RequestDetails with a trailer fallback.
+// Requires maxBodySize > 0; caps the body read. Skips the body if the signature is in headers.
+func RequestDetailsWithTrailers(signatureName string, req *http.Request, maxBodySize int64) (*MessageDetails, error) {
+	if req == nil {
+		return nil, fmt.Errorf("nil request")
 	}
-	_, _, psiSig, err := extractSignatureFields(signatureName, nil, req.Header, req.Trailer, &req.Body, 0)
-	if err != nil {
-		return nil, fmt.Errorf("could not extract signature: %w", err)
-	}
-	return signatureDetails(signatureName, psiSig)
+	return messageDetailsWithTrailers(signatureName, req.Header, req.Trailer, &req.Body, maxBodySize)
 }
 
 func verifyDebug(signatureName string, verifier Verifier, message *Message) (string, *psiSignature, error) {
@@ -650,45 +695,105 @@ func verifyDebug(signatureName string, verifier Verifier, message *Message) (str
 	return signatureBase, psiSig, nil
 }
 
-// ResponseDetails parses a signed response and returns the key ID and optionally the algorithm used in the given signature.
-func ResponseDetails(signatureName string, res *http.Response) (details *MessageDetails, err error) {
+// ResponseDetails returns metadata for signatureName from response headers only.
+// No body or trailer read; no crypto verify. Missing headers → ErrSignatureNotInHeaders.
+func ResponseDetails(signatureName string, res *http.Response) (*MessageDetails, error) {
 	if res == nil {
 		return nil, fmt.Errorf("nil response")
 	}
+	return messageDetailsFromHeaders(signatureName, res.Header)
+}
+
+// ResponseDetailsWithTrailers is ResponseDetails with a trailer fallback.
+// Requires maxBodySize > 0; caps the body read. Skips the body if the signature is in headers.
+func ResponseDetailsWithTrailers(signatureName string, res *http.Response, maxBodySize int64) (*MessageDetails, error) {
+	if res == nil {
+		return nil, fmt.Errorf("nil response")
+	}
+	return messageDetailsWithTrailers(signatureName, res.Header, res.Trailer, &res.Body, maxBodySize)
+}
+
+func messageDetailsFromHeaders(signatureName string, headers http.Header) (*MessageDetails, error) {
 	if signatureName == "" {
 		return nil, fmt.Errorf("empty signature name")
 	}
-	_, _, psiSig, err := extractSignatureFields(signatureName, nil, res.Header, res.Trailer, &res.Body, 0)
+	_, psiSig, err := signatureFieldsFromHeaders(headers, signatureName)
 	if err != nil {
+		if errors.Is(err, errHeaderNotFound) {
+			return nil, ErrSignatureNotInHeaders
+		}
 		return nil, fmt.Errorf("could not extract signature: %w", err)
 	}
 	return signatureDetails(signatureName, psiSig)
 }
 
-// RequestSignatureNames returns the list of signature names present in a request (empty list if none found).
-// This is useful
-// if signature names are not known in advance. Set withTrailers only if the entire message
-// needs to be read because signature headers appear in trailers. Trailers are very uncommon
-// and come at a performance cost.
+func messageDetailsWithTrailers(signatureName string, headers, trailers http.Header, body *io.ReadCloser, maxBodySize int64) (*MessageDetails, error) {
+	if signatureName == "" {
+		return nil, fmt.Errorf("empty signature name")
+	}
+	if maxBodySize <= 0 {
+		return nil, ErrMaxBodySizeRequired
+	}
+	_, _, psiSig, err := extractSignatureFields(signatureName, nil, headers, trailers, body, maxBodySize)
+	if err != nil {
+		if errors.Is(err, errHeaderNotFound) {
+			return nil, ErrSignatureNotInHeaders
+		}
+		return nil, fmt.Errorf("could not extract signature: %w", err)
+	}
+	return signatureDetails(signatureName, psiSig)
+}
+
+// RequestSignatureNames returns signature names in the request (empty if none).
+// withTrailers false: headers only. withTrailers true: ErrTrailersRequireMaxBodySize.
 func RequestSignatureNames(req *http.Request, withTrailers bool) ([]string, error) {
-	parsedMessage, err := parseRequest(req, withTrailers, 0, "")
+	if withTrailers {
+		return nil, ErrTrailersRequireMaxBodySize
+	}
+	parsedMessage, err := parseRequest(req, false, 0, "")
 	if err != nil {
 		return nil, fmt.Errorf("could not parse request: %w", err)
 	}
-	return messageSignatureNames(parsedMessage, withTrailers)
+	return messageSignatureNames(parsedMessage, false)
 }
 
-// ResponseSignatureNames returns the list of signature names present in a response (empty list if none found).
-// This is useful
-// if signature names are not known in advance. Set withTrailers only if the entire message
-// needs to be read because signature headers appear in trailers. Trailers are very uncommon
-// and come at a performance cost.
+// RequestSignatureNamesWithTrailers returns names from headers and trailers.
+// Requires maxBodySize > 0; caps the body read.
+func RequestSignatureNamesWithTrailers(req *http.Request, maxBodySize int64) ([]string, error) {
+	if maxBodySize <= 0 {
+		return nil, ErrMaxBodySizeRequired
+	}
+	parsedMessage, err := parseRequest(req, true, maxBodySize, "")
+	if err != nil {
+		return nil, fmt.Errorf("could not parse request: %w", err)
+	}
+	return messageSignatureNames(parsedMessage, true)
+}
+
+// ResponseSignatureNames returns signature names in the response (empty if none).
+// withTrailers false: headers only. withTrailers true: ErrTrailersRequireMaxBodySize.
 func ResponseSignatureNames(res *http.Response, withTrailers bool) ([]string, error) {
-	parsedMessage, err := parseResponse(res, withTrailers, 0)
+	if withTrailers {
+		return nil, ErrTrailersRequireMaxBodySize
+	}
+	parsedMessage, err := parseResponse(res, false, 0)
 	if err != nil {
 		return nil, fmt.Errorf("could not parse response: %w", err)
 	}
-	return messageSignatureNames(parsedMessage, withTrailers)
+	return messageSignatureNames(parsedMessage, false)
+}
+
+// ResponseSignatureNamesWithTrailers returns names from headers and trailers.
+// Requires maxBodySize > 0; caps the body read.
+func ResponseSignatureNamesWithTrailers(res *http.Response, maxBodySize int64) ([]string, error) {
+	if maxBodySize <= 0 {
+		return nil, ErrMaxBodySizeRequired
+	}
+	parsedMessage, err := parseResponse(res, true, maxBodySize)
+	if err != nil {
+		return nil, fmt.Errorf("could not parse response: %w", err)
+	}
+	return messageSignatureNames(parsedMessage, true)
 }
 
 func messageSignatureNames(parsedMessage *parsedMessage, withTrailers bool) ([]string, error) {
@@ -763,6 +868,8 @@ func signatureDetails(label string, signature *psiSignature) (details *MessageDe
 }
 
 // VerifyResponse verifies a signed HTTP response. Returns an error if verification failed for any reason, otherwise nil.
+// The signature covers the listed components, not the message body. If Content-Digest is covered,
+// validate it against the body with [ValidateContentDigestHeader]; this function does not.
 func VerifyResponse(signatureName string, verifier Verifier, res *http.Response, req *http.Request) error {
 	_, err := verifyResponseDebug(signatureName, verifier, res, req)
 	return err
@@ -845,7 +952,13 @@ func verifyMessage(config VerifyConfig, verifier Verifier, message, assocMessage
 	if err != nil {
 		return "", err
 	}
-	return signatureBase, verifySignature(verifier, signatureBase, wantSigRaw)
+	if err := verifySignature(verifier, signatureBase, wantSigRaw); err != nil {
+		return "", err
+	}
+	if err := applyPolicyNonce(psiSig, config); err != nil {
+		return "", err
+	}
+	return signatureBase, nil
 }
 
 func signatureFieldsFromHeaders(header http.Header, name string) ([]byte, *psiSignature, error) {
@@ -896,10 +1009,6 @@ func applyVerificationPolicy(message parsedMessage, psi *psiSignature, config Ve
 	err5 := applyPolicyOthers(psi, config)
 	if err5 != nil {
 		return err5
-	}
-	err6 := applyPolicyNonce(psi, config)
-	if err6 != nil {
-		return err6
 	}
 	return nil
 }

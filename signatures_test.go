@@ -2299,6 +2299,26 @@ func TestNonceValidator(t *testing.T) {
 		assert.False(t, validatorCalled, "validator should not be called when signature has no nonce")
 	})
 
+	t.Run("invalid signature does not invoke validator", func(t *testing.T) {
+		key := bytes.Repeat([]byte("k"), 64)
+		var seen []string
+		verifier, err := NewHMACSHA256Verifier(key,
+			NewVerifyConfig().SetVerifyCreated(false).SetKeyID("k").
+				SetNonceValidator(func(n string) error {
+					seen = append(seen, n)
+					return nil
+				}),
+			Headers("@method"))
+		assert.NoError(t, err)
+		req, err := http.NewRequest("GET", "http://example.com/", nil)
+		assert.NoError(t, err)
+		req.Header.Set("Signature-Input", `sig1=("@method");created=1618884473;nonce="attacker-chosen-nonce-1";keyid="k"`)
+		req.Header.Set("Signature", "sig1=:QUFBQQ==:")
+		err = VerifyRequest("sig1", *verifier, req)
+		assert.Error(t, err)
+		assert.Empty(t, seen, "nonce validator must not run for an unverified signature")
+	})
+
 	t.Run("nil validator unchanged behavior", func(t *testing.T) {
 		req := readRequest(httpreq1pssMinimal)
 		verifier, _ := NewRSAPSSVerifier(*pubKey,
