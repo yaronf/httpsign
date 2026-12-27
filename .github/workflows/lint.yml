@@ -3,8 +3,6 @@ name: Lint
 jobs:
   lint:
     runs-on: ubuntu-latest
-    env:
-      GOTOOLCHAIN: local
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
